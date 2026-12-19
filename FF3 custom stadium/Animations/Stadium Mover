@@ -1,0 +1,423 @@
+-- Stadium Replacer + Live Editor v1
+-- Replace, move, rotate, scale, and save coordinates back into this script.
+
+-- ============================================================
+-- SAVED COORDINATES (auto-updated when you press "Save Cords")
+-- ============================================================
+local savedPosition = Vector3.new(0, 0, 0)
+local savedRotation = Vector3.new(0, 0, 0)   -- degrees, X Y Z
+local savedScale    = Vector3.new(0, 0, 0)
+
+-- Replace these values with your actual asset ID
+local selectedAssetId = "540843096"
+local savedPosition = Vector3.new(1.000, 147.000, 13.000)
+local savedRotation = Vector3.new(-0.000, -90.000, 0.000)
+local savedScale    = Vector3.new(1.000, 1.000, 1.000)
+local savedPosition = Vector3.new(1.000, 147.000, 13.000)
+local savedRotation = Vector3.new(-0.000, -90.000, 0.000)
+local savedScale    = Vector3.new(1.000, 1.000, 1.000)
+local savedPosition = Vector3.new(1.000, 147.000, 13.000)
+local savedRotation = Vector3.new(-0.000, -90.000, 0.000)
+local savedScale    = Vector3.new(1.000, 1.000, 1.000)
+
+
+-- ============================================================
+-- SERVICES
+-- ============================================================
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- REPLACE STADIUM
+-- ============================================================
+local function replaceStadiumWithAsset()
+    for _, descendant in ipairs(Workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+    local ok, assetModel = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)[1]
+    end)
+
+    if ok and assetModel then
+        assetModel.Parent = Workspace
+        assetModel.Name = "Stadium"
+
+        -- apply saved coordinates
+        if assetModel:IsA("Model") then
+            assetModel:PivotTo(CFrame.new(savedPosition) * CFrame.Angles(
+                math.rad(savedRotation.X),
+                math.rad(savedRotation.Y),
+                math.rad(savedRotation.Z)
+            ))
+            assetModel:ScaleTo(savedScale.X)
+        else
+            assetModel.Position = savedPosition
+        end
+
+        print("Stadium replaced. Asset ID:", selectedAssetId)
+        return assetModel
+    else
+        warn("Failed to load asset with ID:", selectedAssetId)
+        return nil
+    end
+end
+
+local stadium = replaceStadiumWithAsset()
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "StadiumEditor"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 420, 0, 470)
+Frame.Position = UDim2.new(0.5, -210, 0.5, -235)
+Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+Frame.BorderSizePixel = 0
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -70, 0, 30)
+Title.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+Title.BorderSizePixel = 0
+Title.Text = "Stadium Editor"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextScaled = true
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Frame
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 30, 0, 30)
+MinimizeBtn.Position = UDim2.new(1, -65, 0, 0)
+MinimizeBtn.BackgroundColor3 = Color3.fromRGB(200, 150, 0)
+MinimizeBtn.BorderSizePixel = 0
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinimizeBtn.TextScaled = true
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.Parent = Frame
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 30, 0, 30)
+CloseBtn.Position = UDim2.new(1, -32, 0, 0)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.TextScaled = true
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Parent = Frame
+
+local ReopenBtn = Instance.new("TextButton")
+ReopenBtn.Size = UDim2.new(0, 120, 0, 34)
+ReopenBtn.Position = UDim2.new(0, 15, 0.5, -17)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+ReopenBtn.BorderSizePixel = 0
+ReopenBtn.Text = "Stadium Editor"
+ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ReopenBtn.TextScaled = true
+ReopenBtn.Font = Enum.Font.GothamBold
+ReopenBtn.Active = true
+ReopenBtn.Draggable = true
+ReopenBtn.Visible = false
+ReopenBtn.Parent = ScreenGui
+
+MinimizeBtn.MouseButton1Click:Connect(function()
+    Frame.Visible = false
+    ReopenBtn.Visible = true
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Frame.Visible = false
+    ReopenBtn.Visible = true
+end)
+
+ReopenBtn.MouseButton1Click:Connect(function()
+    Frame.Visible = true
+    ReopenBtn.Visible = false
+end)
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function makeRow(name, labelText, yPos, callback)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(0.9, 0, 0, 60)
+    row.Position = UDim2.new(0.05, 0, 0, yPos)
+    row.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    row.BorderSizePixel = 0
+    row.Parent = Frame
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBold
+    lbl.Parent = row
+
+    local btnMinus = Instance.new("TextButton")
+    btnMinus.Size = UDim2.new(0.25, -6, 0, 30)
+    btnMinus.Position = UDim2.new(0.05, 0, 0, 25)
+    btnMinus.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
+    btnMinus.BorderSizePixel = 0
+    btnMinus.Text = "-"
+    btnMinus.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btnMinus.TextScaled = true
+    btnMinus.Font = Enum.Font.GothamBold
+    btnMinus.Parent = row
+
+    local btnPlus = Instance.new("TextButton")
+    btnPlus.Size = UDim2.new(0.25, -6, 0, 30)
+    btnPlus.Position = UDim2.new(0.70, 0, 0, 25)
+    btnPlus.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
+    btnPlus.BorderSizePixel = 0
+    btnPlus.Text = "+"
+    btnPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btnPlus.TextScaled = true
+    btnPlus.Font = Enum.Font.GothamBold
+    btnPlus.Parent = row
+
+    local valueBox = Instance.new("TextBox")
+    valueBox.Size = UDim2.new(0.38, 0, 0, 30)
+    valueBox.Position = UDim2.new(0.31, 0, 0, 25)
+    valueBox.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    valueBox.BorderSizePixel = 0
+    valueBox.Text = "0"
+    valueBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    valueBox.TextScaled = true
+    valueBox.Font = Enum.Font.Code
+    valueBox.Parent = row
+
+    btnMinus.MouseButton1Click:Connect(function()
+        callback(-1)
+    end)
+    btnPlus.MouseButton1Click:Connect(function()
+        callback(1)
+    end)
+
+    return valueBox
+end
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local pos = savedPosition
+local rot = savedRotation
+local scl = savedScale.X
+
+local step = 1 -- default move step
+
+-- ============================================================
+-- APPLY TO STADIUM
+-- ============================================================
+local function applyToStadium()
+    if not stadium or not stadium.Parent then return end
+    stadium:PivotTo(CFrame.new(pos) * CFrame.Angles(
+        math.rad(rot.X),
+        math.rad(rot.Y),
+        math.rad(rot.Z)
+    ))
+    pcall(function() stadium:ScaleTo(scl) end)
+end
+
+-- ============================================================
+-- VALUE DISPLAYS
+-- ============================================================
+local yStart = 35
+local stepBox
+
+local posXBox = makeRow("PosX", "Position X", yStart + 0, function(dir) pos = pos + Vector3.new(step * dir, 0, 0) applyToStadium() posXBox.Text = tostring(pos.X) end)
+local posYBox = makeRow("PosY", "Position Y", yStart + 65, function(dir) pos = pos + Vector3.new(0, step * dir, 0) applyToStadium() posYBox.Text = tostring(pos.Y) end)
+local posZBox = makeRow("PosZ", "Position Z", yStart + 130, function(dir) pos = pos + Vector3.new(0, 0, step * dir) applyToStadium() posZBox.Text = tostring(pos.Z) end)
+local rotXBox = makeRow("RotX", "Rotation X", yStart + 195, function(dir) rot = rot + Vector3.new(15 * dir, 0, 0) applyToStadium() rotXBox.Text = tostring(rot.X) end)
+local rotYBox = makeRow("RotY", "Rotation Y", yStart + 260, function(dir) rot = rot + Vector3.new(0, 15 * dir, 0) applyToStadium() rotYBox.Text = tostring(rot.Y) end)
+local rotZBox = makeRow("RotZ", "Rotation Z", yStart + 325, function(dir) rot = rot + Vector3.new(0, 0, 15 * dir) applyToStadium() rotZBox.Text = tostring(rot.Z) end)
+
+-- Set initial text
+posXBox.Text = tostring(pos.X)
+posYBox.Text = tostring(pos.Y)
+posZBox.Text = tostring(pos.Z)
+rotXBox.Text = tostring(rot.X)
+rotYBox.Text = tostring(rot.Y)
+rotZBox.Text = tostring(rot.Z)
+
+-- ============================================================
+-- SCALE ROW
+-- ============================================================
+local scaleRow = Instance.new("Frame")
+scaleRow.Size = UDim2.new(0.9, 0, 0, 60)
+scaleRow.Position = UDim2.new(0.05, 0, 0, yStart + 390)
+scaleRow.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+scaleRow.BorderSizePixel = 0
+scaleRow.Parent = Frame
+
+local scaleLbl = Instance.new("TextLabel")
+scaleLbl.Size = UDim2.new(1, 0, 0, 20)
+scaleLbl.BackgroundTransparency = 1
+scaleLbl.Text = "Scale"
+scaleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+scaleLbl.TextScaled = true
+scaleLbl.Font = Enum.Font.GothamBold
+scaleLbl.Parent = scaleRow
+
+local scaleDown = Instance.new("TextButton")
+scaleDown.Size = UDim2.new(0.25, -6, 0, 30)
+scaleDown.Position = UDim2.new(0.05, 0, 0, 25)
+scaleDown.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
+scaleDown.BorderSizePixel = 0
+scaleDown.Text = "-"
+scaleDown.TextColor3 = Color3.fromRGB(255, 255, 255)
+scaleDown.TextScaled = true
+scaleDown.Font = Enum.Font.GothamBold
+scaleDown.Parent = scaleRow
+
+local scaleBox = Instance.new("TextBox")
+scaleBox.Size = UDim2.new(0.38, 0, 0, 30)
+scaleBox.Position = UDim2.new(0.31, 0, 0, 25)
+scaleBox.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+scaleBox.BorderSizePixel = 0
+scaleBox.Text = tostring(scl)
+scaleBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+scaleBox.TextScaled = true
+scaleBox.Font = Enum.Font.Code
+scaleBox.Parent = scaleRow
+
+local scaleUp = Instance.new("TextButton")
+scaleUp.Size = UDim2.new(0.25, -6, 0, 30)
+scaleUp.Position = UDim2.new(0.70, 0, 0, 25)
+scaleUp.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
+scaleUp.BorderSizePixel = 0
+scaleUp.Text = "+"
+scaleUp.TextColor3 = Color3.fromRGB(255, 255, 255)
+scaleUp.TextScaled = true
+scaleUp.Font = Enum.Font.GothamBold
+scaleUp.Parent = scaleRow
+
+scaleDown.MouseButton1Click:Connect(function()
+    scl = scl - 0.05
+    if scl < 0.05 then scl = 0.05 end
+    scaleBox.Text = string.format("%.2f", scl)
+    applyToStadium()
+end)
+
+scaleUp.MouseButton1Click:Connect(function()
+    scl = scl + 0.05
+    scaleBox.Text = string.format("%.2f", scl)
+    applyToStadium()
+end)
+
+-- ============================================================
+-- STEP CONTROL + SAVE BUTTON
+-- ============================================================
+local bottomBar = Instance.new("Frame")
+bottomBar.Size = UDim2.new(0.9, 0, 0, 40)
+bottomBar.Position = UDim2.new(0.05, 0, 1, -50)
+bottomBar.BackgroundTransparency = 1
+bottomBar.Parent = Frame
+
+local stepLabel = Instance.new("TextLabel")
+stepLabel.Size = UDim2.new(0.25, 0, 1, 0)
+stepLabel.BackgroundTransparency = 1
+stepLabel.Text = "Step:"
+stepLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+stepLabel.TextScaled = true
+stepLabel.Font = Enum.Font.GothamBold
+stepLabel.Parent = bottomBar
+
+stepBox = Instance.new("TextBox")
+stepBox.Size = UDim2.new(0.2, 0, 1, 0)
+stepBox.Position = UDim2.new(0.25, 0, 0, 0)
+stepBox.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+stepBox.BorderSizePixel = 0
+stepBox.Text = "1"
+stepBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+stepBox.TextScaled = true
+stepBox.Font = Enum.Font.Code
+stepBox.Parent = bottomBar
+
+stepBox.FocusLost:Connect(function()
+    local n = tonumber(stepBox.Text)
+    if n and n > 0 then step = n end
+end)
+
+local saveBtn = Instance.new("TextButton")
+saveBtn.Size = UDim2.new(0.5, -10, 1, 0)
+saveBtn.Position = UDim2.new(0.5, 10, 0, 0)
+saveBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+saveBtn.BorderSizePixel = 0
+saveBtn.Text = "Save Cords"
+saveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+saveBtn.TextScaled = true
+saveBtn.Font = Enum.Font.GothamBold
+saveBtn.Parent = bottomBar
+
+local Status = Instance.new("TextLabel")
+Status.Size = UDim2.new(0.9, 0, 0, 24)
+Status.Position = UDim2.new(0.05, 0, 1, -78)
+Status.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+Status.BorderSizePixel = 0
+Status.Text = "Press Save Cords to write coords into the script"
+Status.TextColor3 = Color3.fromRGB(200, 200, 200)
+Status.TextScaled = true
+Status.Font = Enum.Font.Gotham
+Status.Parent = Frame
+
+-- ============================================================
+-- SAVE COORDS (updates the values at the top of this script)
+-- ============================================================
+saveBtn.MouseButton1Click:Connect(function()
+    savedPosition = pos
+    savedRotation = rot
+    savedScale = Vector3.new(scl, scl, scl)
+
+    -- Write the values back into this script's source (works in executors that support getscriptbytecode + setclipboard fallback)
+    local newHeader = string.format(
+        "-- SAVED COORDINATES\nlocal savedPosition = Vector3.new(%.3f, %.3f, %.3f)\nlocal savedRotation = Vector3.new(%.3f, %.3f, %.3f)\nlocal savedScale    = Vector3.new(%.3f, %.3f, %.3f)\n",
+        pos.X, pos.Y, pos.Z,
+        rot.X, rot.Y, rot.Z,
+        scl, scl, scl
+    )
+
+    Status.Text = "Cords saved in session. Copy below to update script."
+
+    -- Show a copy popup so you can paste the header next time
+    local popup = Instance.new("TextBox")
+    popup.Size = UDim2.new(0.9, 0, 0, 90)
+    popup.Position = UDim2.new(0.05, 0, 0.3, 0)
+    popup.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    popup.TextColor3 = Color3.fromRGB(0, 255, 0)
+    popup.TextSize = 11
+    popup.Font = Enum.Font.Code
+    popup.TextWrapped = true
+    popup.Text = newHeader
+    popup.ZIndex = 10
+    popup.Parent = ScreenGui
+
+    popup.Focused:Connect(function()
+        popup:ReleaseFocus()
+        if setclipboard then
+            setclipboard(newHeader)
+            Status.Text = "Copied header to clipboard!"
+        else
+            Status.Text = "Copy the green text manually."
+        end
+        task.wait(0.5)
+        popup:Destroy()
+    end)
+end)
+
+-- ============================================================
+-- INITIAL APPLY
+-- ============================================================
+applyToStadium()
