@@ -1,0 +1,71 @@
+-- ============================================================
+--  FIELD ENDZONE + LOGO ONLY
+-- ============================================================
+
+-- ══════════════════════════════════════════════════════════════
+--  ENDZONE COLORS + DECALS
+-- ══════════════════════════════════════════════════════════════
+local endZone1Grass   = workspace.Models.Field.Grass.Endzone.One
+local endZoneOneDecal = Instance.new("Decal", endZone1Grass)
+local endZone2Grass   = workspace.Models.Field.Grass.Endzone.Two
+local endZoneTwoDecal = Instance.new("Decal", endZone2Grass)
+
+-- Endzone 1 (blue)
+endZone1Grass.Color       = Color3.fromRGB(0, 51, 160)
+endZoneOneDecal.Face      = Enum.NormalId.Top
+endZoneOneDecal.Texture   = "rbxassetid://90793100823419"
+if endZone1Grass:FindFirstChild("SurfaceGui") then
+    endZone1Grass.SurfaceGui:Destroy()
+end
+
+-- Endzone 2 (yellow)
+endZone2Grass.Color       = Color3.fromRGB(34, 139, 34)
+endZoneTwoDecal.Face      = Enum.NormalId.Top
+endZoneTwoDecal.Texture   = "rbxassetid://79638999077693"
+if endZone2Grass:FindFirstChild("SurfaceGui") then
+    endZone2Grass.SurfaceGui:Destroy()
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  MIDFIELD LOGO
+-- ══════════════════════════════════════════════════════════════
+local midPart    = workspace.Models.Field.Grass.Normal.Mid
+local middleLogo = midPart.SurfaceGui.ImageLabel
+middleLogo.Image              = "rbxassetid://90793100823419"
+middleLogo.ImageTransparency  = 0
+middleLogo.ScaleType          = Enum.ScaleType.Fit
+midPart.SurfaceGui.PixelsPerStud = 11
+
+-- ══════════════════════════════════════════════════════════════
+--  EXTRA LOGO PARTS (on the field)
+-- ══════════════════════════════════════════════════════════════
+local function makeLogoPart(x, z, size)
+    local part = Instance.new("Part")
+    part.Anchored     = true
+    part.CanCollide   = false
+    part.CastShadow   = false
+    part.Size         = Vector3.new(size, 0.001, size)
+    part.Position     = Vector3.new(x, 2.99, z)
+    part.Transparency = 1
+    part.Parent       = workspace
+
+    local sg = Instance.new("SurfaceGui")
+    sg.Face          = Enum.NormalId.Top
+    sg.SizingMode    = Enum.SurfaceGuiSizingMode.PixelsPerStud
+    sg.PixelsPerStud = 50
+    sg.Parent        = part
+
+    local img = Instance.new("ImageLabel")
+    img.Size                   = UDim2.new(1, 0, 1, 0)
+    img.BackgroundTransparency = 1
+    img.Image                  = "rbxassetid://"
+    img.ScaleType              = Enum.ScaleType.Fit
+    img.Parent                 = sg
+
+    return part
+end
+
+makeLogoPart(0,  79.5, 28)
+makeLogoPart(0, -75.5, 28)
+
+print("[Field] Endzone + logo setup complete")
