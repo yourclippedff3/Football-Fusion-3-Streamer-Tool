@@ -1,0 +1,166 @@
+-- Hide Scorebug
+-- Press H to toggle hiding the top scoreboard/scorebug bar.
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    Keybind = Enum.KeyCode.H,
+
+    -- Names to look for in ScreenGui names
+    GuiNameKeys = {"scorebug", "scoreboard", "score", "hud", "clock", "overlay", "gameui", "topbar"},
+
+    -- If set, only hide ScreenGuis whose name contains one of these
+    -- (leave empty to also match by content)
+    StrictGuiNameMatch = false,
+
+    -- Hide anything with these keywords in the part name too
+    ElementNameKeys = {"playclock", "gameclock", "clock", "scorebug", "scoreboard"},
+}
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local hiddenEntries = {}
+local hidingEnabled = false
+local hiddenGuis = {}
+
+-- ============================================================
+-- DETECTION
+-- ============================================================
+local function nameMatches(name, keys)
+    local n = name:lower()
+    for _, k in ipairs(keys) do
+        if n:find(k, 1, true) then return true end
+    end
+    return false
+end
+
+-- Check if a ScreenGui looks like a scorebug (top of screen, big width, small height)
+local function looksLikeScorebug(gui)
+    if not gui:IsA("ScreenGui") then return false end
+
+    -- named match first
+    if nameMatches(gui.Name, CONFIG.GuiNameKeys) then return true end
+
+    if CONFIG.StrictGuiNameMatch then return false end
+
+    -- positional heuristic
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("Frame") then
+            local absPos = obj.AbsolutePosition
+            local absSize = obj.AbsoluteSize
+            local screenW = workspace.CurrentCamera.ViewportSize.X
+            -- if a frame is at the top of screen and spans most of the width
+            if absPos.Y < 100 and absSize.X > screenW * 0.5 and absSize.Y < 200 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- ============================================================
+-- HIDE / RESTORE
+-- ============================================================
+local function hideScorebug()
+    hiddenEntries = {}
+    hiddenGuis = {}
+
+    for _, gui in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
+        if looksLikeScorebug(gui) then
+            table.insert(hiddenGuis, gui)
+            table.insert(hiddenEntries, {
+                obj = gui,
+                oldEnabled = gui.Enabled,
+                wasScreenGui = true,
+            })
+            gui.Enabled = false
+        end
+    end
+
+    -- also hide individual elements with clock/scoreboard names
+    for _, gui in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
+        for _, obj in ipairs(gui:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("Frame") or obj:IsA("ImageLabel") then
+                if nameMatches(obj.Name, CONFIG.ElementNameKeys) then
+                    table.insert(hiddenEntries, {
+                        obj = obj,
+                        oldVisible = obj.Visible,
+                    })
+                    obj.Visible = false
+                end
+            end
+        end
+    end
+
+    print("[HideScorebug] Hidden " .. #hiddenGuis .. " ScreenGuis, " .. #hiddenEntries .. " total elements")
+end
+
+local function restore()
+    for _, entry in ipairs(hiddenEntries) do
+        if entry.obj and entry.obj.Parent then
+            if entry.wasScreenGui then
+                entry.obj.Enabled = entry.oldEnabled
+            else
+                entry.obj.Visible = entry.oldVisible
+            end
+        end
+    end
+    hiddenEntries = {}
+    hiddenGuis = {}
+    print("[HideScorebug] Restored")
+end
+
+-- ============================================================
+-- KEEP-HIDDEN WATCHDOG (games rebuild the scoreboard)
+-- ============================================================
+task.spawn(function()
+    while true do
+        task.wait(1.5)
+        if hidingEnabled then
+            -- hide any ScreenGui we previously found that's now enabled again
+            for _, gui in ipairs(hiddenGuis) do
+                if gui and gui.Parent and gui.Enabled then
+                    gui.Enabled = false
+                end
+            end
+            -- if the game rebuilt the scoreboard entirely, scan again
+            for _, gui in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
+                if looksLikeScorebug(gui) and gui.Enabled then
+                    gui.Enabled = false
+                    table.insert(hiddenGuis, gui)
+                    table.insert(hiddenEntries, {obj = gui, oldEnabled = true, wasScreenGui = true})
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- INPUT
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == CONFIG.Keybind then
+        if hidingEnabled then
+            hidingEnabled = false
+            restore()
+        else
+            hidingEnabled = true
+            hideScorebug()
+        end
+    end
+end)
+
+-- Auto-hide on load
+task.wait(2)
+hidingEnabled = true
+hideScorebug()
+
+print("[HideScorebug] Loaded. Press H to toggle.")
