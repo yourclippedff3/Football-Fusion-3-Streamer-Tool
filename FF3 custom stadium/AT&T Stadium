@@ -1,1 +1,98 @@
-..
+-- AT&T Stadium
+local selectedAssetId = "73973407013445"
+local modelScale = 0.8
+
+
+
+
+-- 1. Position
+local offsetX, offsetY, offsetZ = -20, 150, 0
+
+
+
+
+-- 2. Turns/Tilts
+local turnX, turnY, turnZ = 1, 5, 0
+local tiltX, tiltY, tiltZ = 180, 95, 90
+
+
+
+
+-- 3. Lighting Fixes
+local bloomIntensity = 0
+local exposureLevel = -0.5 -- Lower this (e.g., -1.0) if still too bright
+local worldBrightness = 1 -- Standard is 2 or 3; lowering this helps a lot
+
+
+
+
+local function adjustLighting()
+    local lighting = game:GetService("Lighting")
+   
+    -- 1. Kill the Bloom completely
+    local bloom = lighting:FindFirstChildOfClass("BloomEffect") or Instance.new("BloomEffect", lighting)
+    bloom.Intensity = bloomIntensity
+   
+    -- 2. Put "Sunglasses" on the camera
+    lighting.ExposureCompensation = exposureLevel
+   
+    -- 3. Lower the sun/ambient power
+    lighting.Brightness = worldBrightness
+    lighting.GlobalShadows = false -- Keeps the field looking clean/flat
+   
+    print("Avatar glow suppressed. Exposure set to:", exposureLevel)
+end
+
+
+
+
+local function replaceStadiumWithAsset()
+    local workspace = game:GetService("Workspace")
+
+
+
+
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+
+
+
+    local success, modelContainer = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)
+    end)
+
+
+
+
+    if success and modelContainer[1] then
+        local newStadium = modelContainer[1]
+        newStadium.Name = "Stadium"
+        newStadium.Parent = workspace
+
+
+
+
+        if newStadium:IsA("Model") then
+            newStadium:ScaleTo(modelScale)
+            local finalCFrame = CFrame.new(Vector3.new(offsetX, offsetY, offsetZ))
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), math.rad(turnX))
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(0, 1, 0), math.rad(turnY))
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(0, 0, 1), math.rad(turnZ))
+            finalCFrame = finalCFrame * CFrame.Angles(math.rad(tiltX), math.rad(tiltY), math.rad(tiltZ))
+           
+            newStadium:PivotTo(finalCFrame)
+            adjustLighting()
+        end
+    else
+        warn("Failed to load asset.")
+    end
+end
+
+
+
+
+replaceStadiumWithAsset()
