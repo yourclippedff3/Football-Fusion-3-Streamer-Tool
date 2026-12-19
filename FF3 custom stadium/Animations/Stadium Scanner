@@ -1,0 +1,376 @@
+-- Stadium Screen Scanner + Animator
+-- Press V to open. Click Scan to list all parts, click one to animate it.
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    Keybind = Enum.KeyCode.V,
+    CycleSpeed = 1.5,
+    AccentColors = {
+        Color3.fromRGB(212, 175, 55),
+        Color3.fromRGB(200, 30, 40),
+        Color3.fromRGB(30, 100, 220),
+        Color3.fromRGB(30, 200, 100),
+        Color3.fromRGB(200, 100, 220),
+    },
+    Messages = {
+        "WELCOME TO THE STADIUM",
+        "LET'S GO",
+        "DEFENSE",
+        "TOUCHDOWN",
+        "GET LOUD",
+        "GAME DAY",
+        "HOME OF THE CHAMPS",
+    },
+}
+
+-- ============================================================
+-- FIND STADIUM
+-- ============================================================
+local function findStadium()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj.Name:lower():find("stadium") then
+            return obj
+        end
+    end
+    -- fallback to biggest model
+    local best, bestSize = nil, 0
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and not obj:FindFirstChildOfClass("Humanoid") then
+            local _, size = obj:GetBoundingBox()
+            local vol = size.X * size.Y * size.Z
+            if vol > bestSize then bestSize = vol; best = obj end
+        end
+    end
+    return best
+end
+
+-- ============================================================
+-- ANIMATION
+-- ============================================================
+local animated = {}
+local animationConn = nil
+
+local function startAnimation()
+    if animationConn then animationConn:Disconnect() animationConn = nil end
+
+    local startTime = tick()
+    animationConn = RunService.Heartbeat:Connect(function()
+        local t = tick() - startTime
+        for _, e in ipairs(animated) do
+            if e.gui and e.gui.Parent then
+                local idx = (math.floor(t / CONFIG.CycleSpeed) % #CONFIG.Messages) + 1
+                e.textLabel.Text = CONFIG.Messages[idx]
+
+                local cidx = (math.floor(t / (CONFIG.CycleSpeed * 0.5)) % #CONFIG.AccentColors) + 1
+                e.accent.BackgroundColor3 = CONFIG.AccentColors[cidx]
+
+                local pulse = 0.5 + 0.5 * math.sin(t * 4)
+                e.textLabel.TextColor3 = Color3.fromRGB(
+                    180 + 75 * pulse, 180 + 75 * pulse, 180 + 75 * pulse
+                )
+
+                local s = 0.85 + 0.15 * math.sin(t * 5)
+                e.logo.Size = UDim2.new(0.15 * s, 0, 0.15 * s, 0)
+                e.logo.BackgroundColor3 = CONFIG.AccentColors[(math.floor(t * 3) % #CONFIG.AccentColors) + 1]
+            end
+        end
+    end)
+end
+
+-- ============================================================
+-- ATTACH CONTENT TO A PART
+-- ============================================================
+local function attachToScreen(part)
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("SurfaceGui") then child:Destroy() end
+    end
+
+    local gui = Instance.new("SurfaceGui")
+    gui.Face = Enum.NormalId.Front
+    gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+    gui.PixelsPerStud = 12
+    gui.LightInfluence = 0
+    gui.Parent = part
+
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Color3.fromRGB(10, 10, 25)
+    bg.BorderSizePixel = 0
+    bg.Parent = gui
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 20, 60)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(60, 20, 60)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 20, 60)),
+    })
+    gradient.Parent = bg
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -40, 0.5, 0)
+    textLabel.Position = UDim2.new(0, 20, 0.25, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "WELCOME TO THE STADIUM"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.TextStrokeTransparency = 0
+    textLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    textLabel.TextScaled = true
+    textLabel.Font = Enum.Font.GothamBlack
+    textLabel.Parent = bg
+
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(1, 0, 0.1, 0)
+    accent.Position = UDim2.new(0, 0, 0.9, 0)
+    accent.BackgroundColor3 = CONFIG.AccentColors[1]
+    accent.BorderSizePixel = 0
+    accent.Parent = bg
+
+    local logo = Instance.new("Frame")
+    logo.Size = UDim2.new(0.15, 0, 0.15, 0)
+    logo.Position = UDim2.new(0.05, 0, 0.05, 0)
+    logo.BackgroundColor3 = CONFIG.AccentColors[1]
+    logo.BorderSizePixel = 0
+    logo.Parent = bg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = logo
+
+    table.insert(animated, {
+        part = part, gui = gui, textLabel = textLabel, accent = accent, logo = logo,
+    })
+    print("[VScreen] Animated: " .. part:GetFullName())
+end
+
+-- ============================================================
+-- SCAN + LIST
+-- ============================================================
+local scannedParts = {}
+
+local function scanStadium()
+    scannedParts = {}
+    local stadium = findStadium()
+    local root = stadium or Workspace
+
+    for _, obj in ipairs(root:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local size = obj.Size
+            -- only big flat panels, ignore tiny pieces
+            local area = math.max(size.X * size.Y, size.X * size.Z, size.Y * size.Z)
+            if area > 200 then
+                table.insert(scannedParts, obj)
+            end
+        end
+    end
+
+    -- sort biggest first
+    table.sort(scannedParts, function(a, b)
+        local aArea = math.max(a.Size.X * a.Size.Y, a.Size.X * a.Size.Z, a.Size.Y * a.Size.Z)
+        local bArea = math.max(b.Size.X * b.Size.Y, b.Size.X * b.Size.Z, b.Size.Y * b.Size.Z)
+        return aArea > bArea
+    end)
+
+    print("===== STADIUM PARTS (" .. #scannedParts .. ") =====")
+    for i, p in ipairs(scannedParts) do
+        if i > 40 then break end
+        local c = p.Color
+        print(string.format("%d. %s | Size: %.0f x %.0f x %.0f | Color RGB: %d,%d,%d | Class: %s",
+            i, p:GetFullName(), p.Size.X, p.Size.Y, p.Size.Z,
+            math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255),
+            p.ClassName))
+    end
+    print("===== END =====")
+    return #scannedParts
+end
+
+local function clearAll()
+    if animationConn then animationConn:Disconnect() animationConn = nil end
+    for _, e in ipairs(animated) do
+        if e.gui and e.gui.Parent then e.gui:Destroy() end
+    end
+    animated = {}
+end
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local ScreenGui2 = Instance.new("ScreenGui")
+ScreenGui2.Name = "StadiumScreenTool"
+ScreenGui2.ResetOnSpawn = false
+ScreenGui2.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 400, 0, 500)
+Frame.Position = UDim2.new(0, 15, 0.2, -250)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+Frame.BorderSizePixel = 0
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui2
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 28)
+Title.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+Title.BorderSizePixel = 0
+Title.Text = "Stadium Screen Tool"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextScaled = true
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Frame
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -30, 0, 0)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.TextScaled = true
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Parent = Frame
+
+local ReopenBtn = Instance.new("TextButton")
+ReopenBtn.Size = UDim2.new(0, 100, 0, 30)
+ReopenBtn.Position = UDim2.new(0, 15, 0.4, -15)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+ReopenBtn.BorderSizePixel = 0
+ReopenBtn.Text = "Screen Tool"
+ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ReopenBtn.TextScaled = true
+ReopenBtn.Font = Enum.Font.GothamBold
+ReopenBtn.Active = true
+ReopenBtn.Draggable = true
+ReopenBtn.Visible = false
+ReopenBtn.Parent = ScreenGui2
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Frame.Visible = false
+    ReopenBtn.Visible = true
+end)
+ReopenBtn.MouseButton1Click:Connect(function()
+    Frame.Visible = true
+    ReopenBtn.Visible = false
+end)
+
+local ScanBtn = Instance.new("TextButton")
+ScanBtn.Size = UDim2.new(0.9, 0, 0, 30)
+ScanBtn.Position = UDim2.new(0.05, 0, 0, 34)
+ScanBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+ScanBtn.BorderSizePixel = 0
+ScanBtn.Text = "Scan Stadium"
+ScanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ScanBtn.TextScaled = true
+ScanBtn.Font = Enum.Font.GothamBold
+ScanBtn.Parent = Frame
+
+local List = Instance.new("ScrollingFrame")
+List.Size = UDim2.new(0.9, 0, 0, 340)
+List.Position = UDim2.new(0.05, 0, 0, 70)
+List.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+List.BorderSizePixel = 0
+List.CanvasSize = UDim2.new(0, 0, 0, 0)
+List.ScrollBarThickness = 8
+List.Parent = Frame
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 2)
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Layout.Parent = List
+
+local ClearBtn = Instance.new("TextButton")
+ClearBtn.Size = UDim2.new(0.9, 0, 0, 28)
+ClearBtn.Position = UDim2.new(0.05, 0, 1, -35)
+ClearBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 0)
+ClearBtn.BorderSizePixel = 0
+ClearBtn.Text = "Clear All"
+ClearBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ClearBtn.TextScaled = true
+ClearBtn.Font = Enum.Font.GothamBold
+ClearBtn.Parent = Frame
+
+local Status = Instance.new("TextLabel")
+Status.Size = UDim2.new(0.9, 0, 0, 22)
+Status.Position = UDim2.new(0.05, 0, 0, 70 - 24)
+Status.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+Status.BorderSizePixel = 0
+Status.Text = "Click Scan first"
+Status.TextColor3 = Color3.fromRGB(200, 200, 200)
+Status.TextScaled = true
+Status.Font = Enum.Font.Gotham
+Status.Parent = Frame
+
+local function refreshList()
+    for _, c in ipairs(List:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+
+    local count = 0
+    for i, part in ipairs(scannedParts) do
+        if i > 60 then break end
+        count = count + 1
+        local c = part.Color
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 40)
+        btn.BackgroundColor3 = Color3.fromRGB(35, 35, 50)
+        btn.BorderSizePixel = 0
+        btn.Text = string.format("%d. %s\n%.0fx%.0fx%.0f  RGB(%d,%d,%d)  %s",
+            i, part.Name,
+            part.Size.X, part.Size.Y, part.Size.Z,
+            math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255),
+            part.ClassName)
+        btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+        btn.TextSize = 12
+        btn.TextXAlignment = Enum.TextXAlignment.Left
+        btn.TextWrapped = true
+        btn.Font = Enum.Font.Code
+        btn.Parent = List
+
+        -- color swatch
+        local swatch = Instance.new("Frame")
+        swatch.Size = UDim2.new(0, 12, 0, 12)
+        swatch.Position = UDim2.new(1, -20, 0, 4)
+        swatch.BackgroundColor3 = c
+        swatch.BorderSizePixel = 0
+        swatch.Parent = btn
+
+        btn.MouseButton1Click:Connect(function()
+            attachToScreen(part)
+            startAnimation()
+            Status.Text = "Animated: " .. part.Name
+        end)
+    end
+
+    List.CanvasSize = UDim2.new(0, 0, 0, count * 42 + 6)
+end
+
+ScanBtn.MouseButton1Click:Connect(function()
+    local n = scanStadium()
+    refreshList()
+    Status.Text = "Found " .. n .. " parts. Click one to animate."
+end)
+
+ClearBtn.MouseButton1Click:Connect(function()
+    clearAll()
+    Status.Text = "Cleared"
+end)
+
+-- ============================================================
+-- KEYBIND
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == CONFIG.Keybind then
+        Frame.Visible = not Frame.Visible
+        ReopenBtn.Visible = not Frame.Visible
+    end
+end)
+
+print("[StadiumScreenTool] Loaded. Press " .. CONFIG.Keybind.Name .. " to open.")
