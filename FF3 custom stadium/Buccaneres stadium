@@ -1,0 +1,111 @@
+-- Buccaners stadiums
+local selectedAssetId = "87444860746113"
+local modelScale = .75 -- 80% of original size
+
+
+
+
+-- 1. Position
+local offsetX, offsetY, offsetZ = -10,180, 75
+
+
+
+
+-- 2. Turns (Spinning the model like a wheel on its axis)
+local turnX = 0
+local turnY = 0
+local turnZ = 0
+
+
+
+
+-- 3. Tilts (Leaning the model)
+local tiltX = 0
+local tiltY = 0
+local tiltZ = 0
+
+
+
+
+-- 4. Glow Control
+local bloomIntensity = 0.15 -- Very low glow for a clean look
+
+
+
+
+local function adjustLighting()
+    local lighting = game:GetService("Lighting")
+    local bloom = lighting:FindFirstChildOfClass("BloomEffect") or Instance.new("BloomEffect", lighting)
+   
+    bloom.Intensity = bloomIntensity
+    bloom.Threshold = 2
+    bloom.Size = 24
+end
+
+
+
+
+local function replaceStadiumWithAsset()
+    local workspace = game:GetService("Workspace")
+
+
+
+
+    -- Clean up old Stadium
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+
+
+
+    -- Load the Asset
+    local success, modelContainer = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)
+    end)
+
+
+
+
+    if success and modelContainer[1] then
+        local newStadium = modelContainer[1]
+        newStadium.Name = "Stadium"
+        newStadium.Parent = workspace
+
+
+
+
+        if newStadium:IsA("Model") then
+            -- Apply Scale
+            newStadium:ScaleTo(modelScale)
+           
+            -- Build the CFrame
+            local finalCFrame = CFrame.new(Vector3.new(offsetX, offsetY, offsetZ))
+           
+            -- Apply Axial Turns (spinning on its own axes)
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), math.rad(turnX))
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(0, 1, 0), math.rad(turnY))
+            finalCFrame = finalCFrame * CFrame.fromAxisAngle(Vector3.new(0, 0, 1), math.rad(turnZ))
+           
+            -- Apply the Tilts
+            finalCFrame = finalCFrame * CFrame.Angles(math.rad(tiltX), math.rad(tiltY), math.rad(tiltZ))
+           
+            -- Move the model
+            newStadium:PivotTo(finalCFrame)
+           
+            -- Clean up the glow
+            adjustLighting()
+           
+            print("Stadium placed! Position: -20, 150, 0 | Scale: 0.8")
+        end
+    else
+        warn("Failed to load asset ID: " .. selectedAssetId .. ". Check if it's public!")
+    end
+end
+
+
+
+
+replaceStadiumWithAsset ()
