@@ -1,0 +1,374 @@
+-- Fighter Jet Flyover Script
+-- E = spawn flyover | O = disable/enable flyover (works even if the game eats the key)
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local InsertService = game:GetService("InsertService")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    Keybind = Enum.KeyCode.E,
+    DisableKey = Enum.KeyCode.O,
+    JetCount = 3,
+    FlyoverHeight = 300,
+    Speed = 450,
+    Spacing = 60,
+    Formation = "V",
+    JetColor = Color3.fromRGB(80, 80, 80),
+    TrailColor = Color3.fromRGB(255, 255, 255),
+    TravelDistance = 3000,
+    JetModelId = "5507592781",
+    DebugLoad = false,           -- quieter console
+    MusicId = "rbxassetid://133380604602533",
+    MusicVolume = 7,
+    ShakeEnabled = true,
+    ShakeIntensity = 5,
+    ShakeDuration = 3,
+}
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local flyoverEnabled = true
+
+-- ============================================================
+-- ASSET LOADER
+-- ============================================================
+local cachedTemplate, cachedId
+
+local function tryLoadId(raw)
+    local numericId = tostring(raw):match("(%d+)$")
+    if not numericId then return nil end
+    if CONFIG.DebugLoad then print("[JetFlyover] Trying ID: " .. numericId) end
+
+    local ok1, objs = pcall(function()
+        return game:GetObjects("rbxassetid://" .. numericId)
+    end)
+    if ok1 and objs and objs[1] then
+        if CONFIG.DebugLoad then print("[JetFlyover] GetObjects OK") end
+        return objs[1]
+    end
+
+    local ok2, asset = pcall(function()
+        return InsertService:LoadAsset(tonumber(numericId))
+    end)
+    if ok2 and asset then
+        local model = asset:FindFirstChildWhichIsA("Model") or asset
+        model.Parent = nil
+        asset:Destroy()
+        if CONFIG.DebugLoad then print("[JetFlyover] LoadAsset OK") end
+        return model
+    end
+    return nil
+end
+
+local function getJetTemplate()
+    if CONFIG.JetModelId == "" then return nil end
+    local id = tostring(CONFIG.JetModelId)
+    if not id:match("^rbxassetid://") then id = "rbxassetid://" .. id end
+    if cachedTemplate and cachedId == id then return cachedTemplate end
+    if cachedTemplate then cachedTemplate:Destroy() cachedTemplate = nil end
+    local loaded = tryLoadId(id)
+    if loaded then
+        cachedTemplate, cachedId = loaded, id
+        return cachedTemplate
+    end
+    return nil
+end
+
+-- ============================================================
+-- PROCEDURAL JET
+-- ============================================================
+local function buildProceduralJet()
+    local jet = Instance.new("Model")
+    jet.Name = "FighterJet"
+
+    local body = Instance.new("Part")
+    body.Name = "Body"; body.Size = Vector3.new(3, 3, 18); body.Color = CONFIG.JetColor
+    body.Material = Enum.Material.Metal; body.Anchored = true; body.CanCollide = false
+    body.Parent = jet
+
+    local nose = Instance.new("Part")
+    nose.Name = "Nose"; nose.Shape = Enum.PartType.Ball; nose.Size = Vector3.new(3, 3, 3)
+    nose.Color = CONFIG.JetColor; nose.Anchored = true; nose.CanCollide = false
+    nose.CFrame = body.CFrame * CFrame.new(0, 0, -9); nose.Parent = jet
+
+    local lw = Instance.new("Part")
+    lw.Name = "LeftWing"; lw.Size = Vector3.new(12, 0.5, 5); lw.Color = CONFIG.JetColor
+    lw.Material = Enum.Material.Metal; lw.Anchored = true; lw.CanCollide = false
+    lw.CFrame = body.CFrame * CFrame.new(-6, 0, 1); lw.Parent = jet
+
+    local rw = Instance.new("Part")
+    rw.Name = "RightWing"; rw.Size = Vector3.new(12, 0.5, 5); rw.Color = CONFIG.JetColor
+    rw.Material = Enum.Material.Metal; rw.Anchored = true; rw.CanCollide = false
+    rw.CFrame = body.CFrame * CFrame.new(6, 0, 1); rw.Parent = jet
+
+    local tail = Instance.new("Part")
+    tail.Name = "Tail"; tail.Size = Vector3.new(0.5, 5, 4); tail.Color = CONFIG.JetColor
+    tail.Material = Enum.Material.Metal; tail.Anchored = true; tail.CanCollide = false
+    tail.CFrame = body.CFrame * CFrame.new(0, 2.5, 7); tail.Parent = jet
+
+    local cockpit = Instance.new("Part")
+    cockpit.Name = "Cockpit"; cockpit.Shape = Enum.PartType.Ball
+    cockpit.Size = Vector3.new(2.5, 2, 4); cockpit.Color = Color3.fromRGB(20, 40, 60)
+    cockpit.Material = Enum.Material.Glass; cockpit.Transparency = 0.4
+    cockpit.Anchored = true; cockpit.CanCollide = false
+    cockpit.CFrame = body.CFrame * CFrame.new(0, 1, -3); cockpit.Parent = jet
+
+    local burner = Instance.new("Part")
+    burner.Name = "Burner"; burner.Shape = Enum.PartType.Ball
+    burner.Size = Vector3.new(2, 2, 2); burner.Color = Color3.fromRGB(255, 150, 0)
+    burner.Material = Enum.Material.Neon
+    burner.Anchored = true; burner.CanCollide = false
+    burner.CFrame = body.CFrame * CFrame.new(0, 0, 9.5); burner.Parent = jet
+
+    local light = Instance.new("PointLight")
+    light.Color = Color3.fromRGB(255, 120, 0)
+    light.Range = 20; light.Brightness = 3
+    light.Parent = burner
+
+    for _, p in ipairs(jet:GetChildren()) do
+        if p:IsA("BasePart") and p ~= body then
+            local w = Instance.new("WeldConstraint"); w.Part0 = body; w.Part1 = p; w.Parent = body
+        end
+    end
+
+    local a0 = Instance.new("Attachment"); a0.Position = Vector3.new(0, 0, 9); a0.Parent = body
+    local a1 = Instance.new("Attachment"); a1.Position = Vector3.new(0, 0, 9); a1.Parent = body
+    local trail = Instance.new("Trail")
+    trail.Attachment0 = a0; trail.Attachment1 = a1
+    trail.Lifetime = 1.5
+    trail.Color = ColorSequence.new(CONFIG.TrailColor)
+    trail.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.2),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    trail.LightEmission = 0.5
+    trail.Parent = body
+
+    jet.PrimaryPart = body
+    return jet
+end
+
+local function buildJet()
+    local template = getJetTemplate()
+    if template then
+        local clone = template:Clone()
+        for _, p in ipairs(clone:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.Anchored = true
+                p.CanCollide = false
+                p.CastShadow = false
+            end
+        end
+        if not clone.PrimaryPart then
+            clone.PrimaryPart = clone:FindFirstChildWhichIsA("BasePart")
+        end
+        if not clone.PrimaryPart then return buildProceduralJet() end
+        return clone
+    end
+    return buildProceduralJet()
+end
+
+-- ============================================================
+-- SPAWN FLYOVER
+-- ============================================================
+local activeJets = {}
+local flyoverRunning = false
+local shakeConn = nil
+local activeSounds = {}
+
+local function getOffsets(i, total)
+    if CONFIG.Formation == "LINE" then
+        local sx = -((total - 1) * CONFIG.Spacing) / 2
+        return Vector3.new(sx + (i - 1) * CONFIG.Spacing, 0, 0)
+    elseif CONFIG.Formation == "COLUMN" then
+        return Vector3.new(0, 0, (i - 1) * CONFIG.Spacing)
+    else
+        if i == 1 then return Vector3.new(0, 0, 0) end
+        local side = (i % 2 == 0) and -1 or 1
+        local rank = math.floor((i + 1) / 2)
+        return Vector3.new(side * rank * CONFIG.Spacing, 0, rank * CONFIG.Spacing * 0.6)
+    end
+end
+
+local function stopShake()
+    if shakeConn then shakeConn:Disconnect() shakeConn = nil end
+end
+
+local function startShake()
+    if not CONFIG.ShakeEnabled then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    stopShake()
+    local endTime = tick() + CONFIG.ShakeDuration
+    shakeConn = RunService.RenderStepped:Connect(function()
+        if tick() > endTime then stopShake() return end
+        local i = CONFIG.ShakeIntensity * 0.01
+        cam.CFrame = cam.CFrame * CFrame.new(
+            (math.random() - 0.5) * i, (math.random() - 0.5) * i, (math.random() - 0.5) * i
+        )
+    end)
+end
+
+local function clearAllJets()
+    for _, j in ipairs(activeJets) do
+        if j.model and j.model.Parent then j.model:Destroy() end
+    end
+    activeJets = {}
+    for _, s in ipairs(activeSounds) do
+        if s and s.Parent then s:Stop() s:Destroy() end
+    end
+    activeSounds = {}
+    stopShake()
+    flyoverRunning = false
+end
+
+local function spawnFlyover()
+    if not flyoverEnabled then
+        print("[JetFlyover] DISABLED. Press O to re-enable.")
+        return
+    end
+    if flyoverRunning then return end
+    flyoverRunning = true
+
+    clearAllJets()
+
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local root = char:WaitForChild("HumanoidRootPart")
+    local origin = root.Position + Vector3.new(0, CONFIG.FlyoverHeight, 0)
+
+    getJetTemplate()
+
+    local half = CONFIG.TravelDistance / 2
+
+    for i = 1, CONFIG.JetCount do
+        local jet = buildJet()
+        jet.Parent = Workspace
+
+        local offset = getOffsets(i, CONFIG.JetCount)
+        local startPos = origin + offset + Vector3.new(-half, 0, 0)
+        local endPos = origin + offset + Vector3.new(half, 0, 0)
+
+        if jet.PrimaryPart then
+            jet:PivotTo(CFrame.new(startPos) * CFrame.Angles(0, math.rad(90), 0))
+        end
+
+        table.insert(activeJets, {model = jet, start = startPos, finish = endPos})
+    end
+
+    if CONFIG.MusicId ~= "" then
+        local sound = Instance.new("Sound")
+        sound.SoundId = CONFIG.MusicId
+        sound.Volume = CONFIG.MusicVolume
+        sound.RollOffMaxDistance = 5000
+        sound.RollOffMinDistance = 20
+        sound.Parent = root
+        sound:Play()
+        table.insert(activeSounds, sound)
+        task.delay(30, function()
+            if sound and sound.Parent then sound:Stop() sound:Destroy() end
+        end)
+    end
+
+    startShake()
+
+    task.spawn(function()
+        local elapsed = 0
+        local duration = CONFIG.TravelDistance / CONFIG.Speed
+        while elapsed < duration do
+            if not flyoverRunning then return end
+            local dt = RunService.Heartbeat:Wait()
+            elapsed = elapsed + dt
+            local alpha = math.clamp(elapsed / duration, 0, 1)
+            for _, j in ipairs(activeJets) do
+                if j.model and j.model.Parent and j.model.PrimaryPart then
+                    local pos = j.start:Lerp(j.finish, alpha)
+                    j.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.rad(90), 0))
+                end
+            end
+        end
+        for _, j in ipairs(activeJets) do
+            if j.model and j.model.Parent then j.model:Destroy() end
+        end
+        activeJets = {}
+        flyoverRunning = false
+    end)
+end
+
+-- ============================================================
+-- KEYBINDS (ignores gameProcessed so the game can't eat the key)
+-- ============================================================
+local function onKeyBegan(input)
+    if not input or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+    if input.KeyCode == CONFIG.Keybind then
+        spawnFlyover()
+        return
+    end
+
+    if input.KeyCode == CONFIG.DisableKey then
+        if flyoverEnabled then
+            flyoverEnabled = false
+            clearAllJets()
+            print("[JetFlyover] DISABLED. Press O to re-enable.")
+        else
+            flyoverEnabled = true
+            print("[JetFlyover] ENABLED. Press E to spawn.")
+        end
+        return
+    end
+end
+
+-- Bind twice: once ignoring gameProcessed, once normally, in case one path is blocked
+UserInputService.InputBegan:Connect(function(input, gp)
+    onKeyBegan(input)
+end)
+
+if hookfunction then
+    -- optional extra layer if the game is eating the key entirely
+    local mt = getrawmetatable(game)
+    local oldNamecall = mt.__namecall
+    setreadonly(mt, false)
+    mt.__namecall = newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+        if method == "ContextActionService" then
+            -- not needed usually, kept as a no-op placeholder
+        end
+        return oldNamecall(self, ...)
+    end)
+    setreadonly(mt, true)
+end
+
+-- Fallback: also poll the keyboard directly each frame in case InputBegan was eaten
+local prevO = false
+local prevE = false
+RunService.RenderStepped:Connect(function()
+    local o = UserInputService:IsKeyDown(Enum.KeyCode.O)
+    local e = UserInputService:IsKeyDown(Enum.KeyCode.E)
+
+    if o and not prevO then
+        if flyoverEnabled then
+            flyoverEnabled = false
+            clearAllJets()
+            print("[JetFlyover] DISABLED. Press O to re-enable.")
+        else
+            flyoverEnabled = true
+            print("[JetFlyover] ENABLED. Press E to spawn.")
+        end
+    end
+
+    if e and not prevE then
+        spawnFlyover()
+    end
+
+    prevO = o
+    prevE = e
+end)
+
+print("[JetFlyover] Loaded. E = spawn | O = disable/enable")
