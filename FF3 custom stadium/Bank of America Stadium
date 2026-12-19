@@ -1,0 +1,88 @@
+-- Bank of America Stadium
+local selectedAssetId = "78613551042683"
+
+
+
+
+-- Position (Updated per your request)
+local offsetX, offsetY, offsetZ = -78, 153.5, 35
+
+
+
+
+-- Rotation/Turn (The flat spin)
+local rotationYaw = 45
+
+
+
+
+-- Tilt (The specific angles from your image)
+local tiltPitch = 0 -- X-axis tilt
+local tiltRoll  = 45   -- Z-axis tilt
+
+
+
+
+-- Combine position
+local stadiumPosition = Vector3.new(offsetX, offsetY, offsetZ)
+
+
+
+
+local function replaceStadiumWithAsset()
+    local workspace = game:GetService("Workspace")
+
+
+
+
+    -- 1. Clean up old Stadium
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+
+
+
+    -- 2. Load the Asset
+    local success, modelContainer = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)
+    end)
+
+
+
+
+    if success and modelContainer[1] then
+        local newStadium = modelContainer[1]
+        newStadium.Name = "Stadium"
+        newStadium.Parent = workspace
+
+
+
+
+        if newStadium:IsA("Model") then
+            -- STEP 1: Set the World Position
+            local finalCFrame = CFrame.new(stadiumPosition)
+           
+            -- STEP 2: Apply the "Turn" (Horizontal spin)
+            finalCFrame = finalCFrame * CFrame.Angles(0, math.rad(rotationYaw), 0)
+           
+            -- STEP 3: Apply the "Tilt" (The specific X and Z angles)
+            -- We use math.rad because Roblox CFrames require Radians
+            finalCFrame = finalCFrame * CFrame.Angles(math.rad(tiltPitch), 0, math.rad(tiltRoll))
+           
+            -- Apply to the model
+            newStadium:PivotTo(finalCFrame)
+           
+            print("Stadium placed exactly as configured.")
+        end
+    else
+        warn("Failed to load asset ID: " .. selectedAssetId)
+    end
+end
+
+
+
+
+replaceStadiumWithAsset ()
