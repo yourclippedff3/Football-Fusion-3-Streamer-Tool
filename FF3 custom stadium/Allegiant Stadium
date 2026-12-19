@@ -1,0 +1,213 @@
+-- ALLEGIANT STADIUM: COLORADO VS OHIO STATE
+local selectedAssetId = "138206162650412"
+
+
+
+
+-- AUDIO IDs
+local touchdownSoundId = "rbxassetid://1845825519"
+local winSoundId = "rbxassetid://138573586956945"
+
+
+
+
+-- STADIUM POSITION (Moving the stadium)
+local offsetX, offsetY, offsetZ = 0, 130, -175
+local rotationAngle = 20
+
+
+
+
+-- TEAM COLORS
+local COLORADO_GOLD = Color3.fromRGB(207, 184, 124)
+local COLORADO_BLACK = Color3.fromRGB(0, 0, 0)
+local OHIO_SCARLET = Color3.fromRGB(187, 0, 0)
+local OHIO_GRAY = Color3.fromRGB(167, 177, 183)
+local RAIDERS_SILVER = Color3.fromRGB(165, 172, 175)
+
+
+
+
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
+
+
+
+
+local stadiumScreens = {}
+local stadiumModel = nil
+local isCelebrating = false
+
+
+
+
+-- AUDIO SETUP
+local GlobalStadiumSound = SoundService:FindFirstChild("GlobalStadiumSound") or Instance.new("Sound", SoundService)
+GlobalStadiumSound.Name = "GlobalStadiumSound"
+GlobalStadiumSound.Volume = 2
+
+
+
+
+-- INTENSE FLASHING LIGHTS
+local function setStadiumLights(color, flash)
+if not stadiumModel then return end
+local lightParts = {}
+for _, part in ipairs(stadiumModel:GetDescendants()) do
+if part:IsA("BasePart") then
+local n = part.Name:lower()
+if part.Material == Enum.Material.Neon or n:find("light") or n:find("led") or n:find("lamp") then
+table.insert(lightParts, part)
+end
+end
+end
+
+
+
+
+if flash then
+-- Rapid Flash Sequence (14 flashes)
+for i = 1, 14 do
+local flashColor = (i % 2 == 0) and color or Color3.new(0,0,0) -- Flashes between color and OFF
+for _, p in ipairs(lightParts) do
+p.Color = flashColor
+p.LocalTransparencyModifier = (i % 2 == 0) and 0 or 0.5 -- Makes the neon "dim"
+for _, l in ipairs(p:GetChildren()) do
+if l:IsA("Light") then l.Color = flashColor l.Brightness = (i % 2 == 0) and 5 or 0 end
+end
+end
+task.wait(0.08) -- Super fast flashing
+end
+end
+
+
+
+
+-- Final solid color
+for _, p in ipairs(lightParts) do
+p.Color = color
+p.LocalTransparencyModifier = 0
+for _, l in ipairs(p:GetChildren()) do
+if l:IsA("Light") then
+l.Color = color
+l.Brightness = 3
+l.Enabled = true
+end
+end
+end
+end
+
+
+
+
+-- SCREEN LOGIC
+local function updateStadiumScreens(text, bgColor, txtColor)
+for _, screenPart in ipairs(stadiumScreens) do
+local gui = screenPart:FindFirstChild("TouchdownDisplay") or screenPart:FindFirstChildWhichIsA("SurfaceGui")
+if not gui then
+gui = Instance.new("SurfaceGui", screenPart)
+gui.Name = "TouchdownDisplay"
+gui.Face = Enum.NormalId.Front
+gui.CanvasSize = Vector2.new(1024, 512)
+gui.AlwaysOnTop = true
+end
+local bgFrame = gui:FindFirstChild("BackgroundCover") or Instance.new("Frame", gui)
+bgFrame.Name = "BackgroundCover"
+bgFrame.Size = UDim2.new(1, 0, 1, 0)
+bgFrame.BorderSizePixel = 0
+bgFrame.BackgroundColor3 = bgColor
+local label = bgFrame:FindFirstChild("TextLabel") or Instance.new("TextLabel", bgFrame)
+label.Name = "TextLabel"
+label.Size = UDim2.new(1, 0, 1, 0)
+label.BackgroundTransparency = 1
+label.Font = Enum.Font.SourceSansBold
+label.TextScaled = true
+label.Text = (text == "" or text == nil) and "ALLEGIANT" or text
+label.TextColor3 = txtColor
+end
+end
+
+
+
+
+-- CELEBRATION
+local function startCelebration(teamType)
+GlobalStadiumSound:Stop()
+task.wait(0.1)
+local colorA, colorB, screenTxt, soundId
+if teamType == "ColoradoTD" then
+colorA, colorB, screenTxt, soundId = COLORADO_GOLD, COLORADO_BLACK, "COLORADO TD!", touchdownSoundId
+elseif teamType == "ColoradoWin" then
+colorA, colorB, screenTxt, soundId = COLORADO_GOLD, COLORADO_BLACK, "BUFFS WIN!", winSoundId
+elseif teamType == "OhioTD" then
+colorA, colorB, screenTxt, soundId = OHIO_SCARLET, OHIO_GRAY, "OHIO STATE TD!", touchdownSoundId
+elseif teamType == "OhioWin" then
+colorA, colorB, screenTxt, soundId = OHIO_SCARLET, Color3.new(1,1,1), "BUCKEYES WIN!", winSoundId
+end
+
+
+
+
+GlobalStadiumSound.SoundId = soundId
+GlobalStadiumSound:Play()
+updateStadiumScreens(screenTxt, colorA, colorB)
+task.spawn(function() setStadiumLights(colorA, true) end)
+end
+
+
+
+
+-- RESET
+local function resetStadium()
+GlobalStadiumSound:Stop()
+updateStadiumScreens("ALLEGIANT", Color3.new(0,0,0), RAIDERS_SILVER)
+setStadiumLights(Color3.new(1,1,1), false)
+end
+
+
+
+
+-- LOAD & MOVE STADIUM
+local function setupStadium()
+for _, obj in ipairs(workspace:GetChildren()) do
+if obj.Name == "Stadium" or obj.Name == "Model" then obj:Destroy() end
+end
+local success, assets = pcall(function() return game:GetObjects("rbxassetid://" .. selectedAssetId) end)
+if success and assets[1] then
+stadiumModel = assets[1]
+stadiumModel.Name = "Stadium"
+stadiumModel.Parent = workspace
+-- MOVES THE STADIUM TO YOUR COORDINATES
+stadiumModel:PivotTo(CFrame.new(offsetX, offsetY, offsetZ) * CFrame.Angles(0, math.rad(rotationAngle), 0))
+stadiumScreens = {}
+for _, part in ipairs(stadiumModel:GetDescendants()) do
+if part:IsA("BasePart") then
+local n = part.Name:lower()
+if n:find("screen") or n:find("jumbo") or part:FindFirstChildWhichIsA("SurfaceGui") then
+table.insert(stadiumScreens, part)
+end
+end
+end
+resetStadium()
+end
+end
+
+
+
+
+-- INPUTS
+UserInputService.InputBegan:Connect(function(input, processed)
+if processed then return end
+local key = input.KeyCode
+if key == Enum.KeyCode.K then startCelebration("ColoradoTD")
+elseif key == Enum.KeyCode.Backquote then startCelebration("ColoradoWin")
+elseif key == Enum.KeyCode.LeftBracket then startCelebration("OhioTD")
+elseif key == Enum.KeyCode.Quote then startCelebration("OhioWin")
+elseif key == Enum.KeyCode.L or key == Enum.KeyCode.RightBracket then resetStadium()
+end
+end)
+
+
+
+
+setupStadium()
