@@ -1,0 +1,182 @@
+-- North Carolina Panthers Stadium
+local selectedAssetId = "18682178388"
+
+-- Services
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+-- Movement settings
+local MOVE_SPEED = 10              -- studs per second
+local ROTATE_SPEED = math.rad(45) -- degrees per second
+local player = Players.LocalPlayer
+
+-- State
+local locked = false
+local currentModel = nil
+
+-- Function to replace model named "Stadium" with the selected asset ID
+local function replaceStadiumWithAsset()
+    for _, descendant in ipairs(Workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+
+            local assetModel = game:GetObjects("rbxassetid://" .. selectedAssetId)[1]
+            if assetModel then
+                assetModel.Parent = Workspace
+                currentModel = assetModel
+                print("Stadium model replaced with asset ID:", selectedAssetId)
+                print("Initial Position:", assetModel:GetPivot().Position)
+                print("Initial Orientation:", assetModel:GetPivot().Rotation)
+            else
+                warn("Failed to load asset with ID:", selectedAssetId)
+            end
+        end
+    end
+
+    -- If no Stadium existed, still allow grabbing the newest model
+    if not currentModel then
+        for _, descendant in ipairs(Workspace:GetDescendants()) do
+            if descendant:IsA("Model") and descendant.Name == "Stadium" then
+                currentModel = descendant
+            end
+        end
+    end
+end
+
+-- Print current coordinates
+local function printPosition()
+    if currentModel then
+        local pivot = currentModel:GetPivot()
+        local pos = pivot.Position
+        local rot = pivot.Rotation
+        print(string.format("Position -> X: %.3f, Y: %.3f, Z: %.3f", pos.X, pos.Y, pos.Z))
+        print(string.format("Rotation -> R00: %.3f, R01: %.3f, R02: %.3f, R10: %.3f, R11: %.3f, R12: %.3f, R20: %.3f, R21: %.3f, R22: %.3f",
+            rot.XVector.X, rot.YVector.X, rot.ZVector.X,
+            rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y,
+            rot.XVector.Z, rot.YVector.Z, rot.ZVector.Z))
+    end
+end
+
+-- Move the model in world space
+local function moveModel(delta)
+    if not currentModel then return end
+    local pivot = currentModel:GetPivot()
+    currentModel:PivotTo(pivot + delta)
+end
+
+-- Rotate the model around its own pivot (yaw)
+local function rotateModel(angle)
+    if not currentModel then return end
+    local pivot = currentModel:GetPivot()
+    currentModel:PivotTo(pivot * CFrame.Angles(0, angle, 0))
+end
+
+-- T to lock/unlock
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.T then
+        locked = not locked
+        print("Lock toggled. Locked =", locked)
+    end
+end)
+
+-- Continuous movement + rotation via RenderStepped
+RunService.RenderStepped:Connect(function(dt)
+    if locked or not currentModel then return end
+
+    local camera = Workspace.CurrentCamera
+    if not camera then return end
+
+    local camCFrame = camera.CFrame
+    local forward = (camCFrame.LookVector * Vector3.new(1, 0, 1)).Unit
+    local right = (camCFrame.RightVector * Vector3.new(1, 0, 1)).Unit
+
+    local moveDir = Vector3.new(0, 0, 0)
+
+    -- Y = forward, H = backward
+    if UserInputService:IsKeyDown(Enum.KeyCode.Y) then
+        moveDir = moveDir + forward
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.H) then
+        moveDir = moveDir - forward
+    end
+    -- A / D = side to side
+    if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+        moveDir = moveDir + right
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+        moveDir = moveDir - right
+    end
+    -- F = down, R = up
+    if UserInputService:IsKeyDown(Enum.KeyCode.F) then
+        moveDir = moveDir - Vector3.new(0, 1, 0)
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.R) then
+        moveDir = moveDir + Vector3.new(0, 1, 0)
+    end
+
+    if moveDir.Magnitude > 0 then
+        moveDir = moveDir.Unit * MOVE_SPEED * dt
+        moveModel(moveDir)
+    end
+
+    -- O / P = rotate
+    local rotateAmount = 0
+    if UserInputService:IsKeyDown(Enum.KeyCode.O) then
+        rotateAmount = rotateAmount + ROTATE_SPEED * dt
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.P) then
+        rotateAmount = rotateAmount - ROTATE_SPEED * dt
+    end
+    if rotateAmount ~= 0 then
+        rotateModel(rotateAmount)
+    end
+end)
+
+-- Print position every 0.5 seconds while unlocked
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if currentModel and not locked then
+            printPosition()
+        end
+    end
+end)
+
+-- Save current position to a copy-paste block
+local function saveCoordinates()
+    if not currentModel then return end
+    local pivot = currentModel:GetPivot()
+    local pos = pivot.Position
+    local rot = pivot.Rotation
+
+    local saveString = string.format([[
+-- Saved Stadium Coordinates
+local savedCFrame = CFrame.new(%.3f, %.3f, %.3f) * CFrame.Angles(0, 0, 0)
+-- Full pivot:
+local savedPivot = CFrame.new(%.3f, %.3f, %.3f,
+    %.6f, %.6f, %.6f,
+    %.6f, %.6f, %.6f,
+    %.6f, %.6f, %.6f)
+]],
+        pos.X, pos.Y, pos.Z,
+        pos.X, pos.Y, pos.Z,
+        rot.XVector.X, rot.YVector.X, rot.ZVector.X,
+        rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y,
+        rot.XVector.Z, rot.YVector.Z, rot.ZVector.Z
+    )
+    print(saveString)
+end
+
+-- Press L to print/save the coordinates block (P is now rotate)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.L then
+        saveCoordinates()
+    end
+end)
+
+-- Run it
+replaceStadiumWithAsset()
