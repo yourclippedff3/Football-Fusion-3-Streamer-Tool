@@ -1,0 +1,210 @@
+-- Stat Card — remembers values across script re-runs
+-- N = toggle | 1 = completions +1 | 2 = attempts +1 | 3 = both +1
+-- Y = type yards | Enter = confirm | Esc = cancel
+-- T = LOCK / UNLOCK (silent — no indicator)
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+print("[StatCard] Script started")
+
+if not _G.StatCardData then
+    _G.StatCardData = {
+        comp = 1,
+        att = 1,
+        yards = 0,
+        name = "CrankinDaJon",
+        visible = true,
+        locked = false,
+    }
+end
+
+local data = _G.StatCardData
+local comp = data.comp or 1
+local att = data.att or 1
+local yards = data.yards or 0
+local playerName = data.name or "CrankinDaJon"
+local cardVisible = data.visible or true
+local locked = data.locked or false
+
+local typingYards = false
+local typedYards = ""
+
+local function sync()
+    data.comp = comp
+    data.att = att
+    data.yards = yards
+    data.name = playerName
+    data.visible = cardVisible
+    data.locked = locked
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "StatCard"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 100
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local oldCard = ScreenGui:FindFirstChild("Card")
+if oldCard then oldCard:Destroy() end
+
+local Card = Instance.new("Frame")
+Card.Name = "Card"
+Card.Size = UDim2.new(0, 300, 0, 90)
+Card.Position = UDim2.new(0, 40, 1, -110)
+Card.BackgroundTransparency = 1
+Card.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Card.BorderSizePixel = 0
+Card.Visible = cardVisible
+Card.Active = true
+Card.Draggable = true
+Card.Parent = ScreenGui
+
+local NameLabel = Instance.new("TextLabel")
+NameLabel.Size = UDim2.new(1, -20, 0, 40)
+NameLabel.Position = UDim2.new(0, 10, 0, 5)
+NameLabel.BackgroundTransparency = 1
+NameLabel.Text = playerName
+NameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+NameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+NameLabel.TextStrokeTransparency = 0
+NameLabel.TextSize = 28
+NameLabel.Font = Enum.Font.GothamBlack
+NameLabel.TextXAlignment = Enum.TextXAlignment.Left
+NameLabel.Parent = Card
+
+local StatLabel = Instance.new("TextLabel")
+StatLabel.Size = UDim2.new(1, -20, 0, 30)
+StatLabel.Position = UDim2.new(0, 10, 0, 48)
+StatLabel.BackgroundTransparency = 1
+StatLabel.Text = comp .. "/" .. att .. "  " .. yards .. " YDS"
+StatLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+StatLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+StatLabel.TextStrokeTransparency = 0
+StatLabel.TextSize = 22
+StatLabel.Font = Enum.Font.GothamBlack
+StatLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatLabel.Parent = Card
+
+local HintLabel = Instance.new("TextLabel")
+HintLabel.Size = UDim2.new(1, -20, 0, 16)
+HintLabel.Position = UDim2.new(0, 10, 1, 4)
+HintLabel.BackgroundTransparency = 1
+HintLabel.Text = ""
+HintLabel.TextColor3 = Color3.fromRGB(255, 220, 80)
+HintLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+HintLabel.TextStrokeTransparency = 0.4
+HintLabel.TextSize = 13
+HintLabel.Font = Enum.Font.GothamBold
+HintLabel.TextXAlignment = Enum.TextXAlignment.Left
+HintLabel.Visible = false
+HintLabel.Parent = Card
+
+local function refresh()
+    NameLabel.Text = playerName
+    StatLabel.Text = comp .. "/" .. att .. "  " .. yards .. " YDS"
+    if typingYards then
+        HintLabel.Text = "Typing yards: " .. (typedYards == "" and "_" or typedYards) .. "  (Enter = confirm, Esc = cancel)"
+        HintLabel.Visible = true
+    else
+        HintLabel.Text = ""
+        HintLabel.Visible = false
+    end
+    sync()
+end
+
+local digitKeys = {
+    [Enum.KeyCode.Zero] = "0", [Enum.KeyCode.One] = "1", [Enum.KeyCode.Two] = "2",
+    [Enum.KeyCode.Three] = "3", [Enum.KeyCode.Four] = "4", [Enum.KeyCode.Five] = "5",
+    [Enum.KeyCode.Six] = "6", [Enum.KeyCode.Seven] = "7", [Enum.KeyCode.Eight] = "8",
+    [Enum.KeyCode.Nine] = "9",
+    [Enum.KeyCode.KeypadZero] = "0", [Enum.KeyCode.KeypadOne] = "1", [Enum.KeyCode.KeypadTwo] = "2",
+    [Enum.KeyCode.KeypadThree] = "3", [Enum.KeyCode.KeypadFour] = "4", [Enum.KeyCode.KeypadFive] = "5",
+    [Enum.KeyCode.KeypadSix] = "6", [Enum.KeyCode.KeypadSeven] = "7", [Enum.KeyCode.KeypadEight] = "8",
+    [Enum.KeyCode.KeypadNine] = "9",
+}
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+    -- T = silent lock toggle
+    if input.KeyCode == Enum.KeyCode.T then
+        locked = not locked
+        sync()
+        return
+    end
+
+    if typingYards then
+        if locked then
+            typingYards = false
+            typedYards = ""
+            refresh()
+            return
+        end
+
+        if digitKeys[input.KeyCode] then
+            if #typedYards < 4 then
+                typedYards = typedYards .. digitKeys[input.KeyCode]
+                refresh()
+            end
+            return
+        end
+
+        if input.KeyCode == Enum.KeyCode.Backspace then
+            typedYards = typedYards:sub(1, -2)
+            refresh()
+            return
+        end
+
+        if input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+            if typedYards ~= "" then
+                yards = tonumber(typedYards) or yards
+            end
+            typingYards = false
+            typedYards = ""
+            refresh()
+            return
+        end
+
+        if input.KeyCode == Enum.KeyCode.Escape then
+            typingYards = false
+            typedYards = ""
+            refresh()
+            return
+        end
+
+        return
+    end
+
+    if input.KeyCode == Enum.KeyCode.N then
+        Card.Visible = not Card.Visible
+        cardVisible = Card.Visible
+        refresh()
+        return
+    end
+
+    if locked then return end
+
+    if input.KeyCode == Enum.KeyCode.One then
+        comp = comp + 1
+        refresh()
+    elseif input.KeyCode == Enum.KeyCode.Two then
+        att = att + 1
+        refresh()
+    elseif input.KeyCode == Enum.KeyCode.Three then
+        comp = comp + 1
+        att = att + 1
+        refresh()
+    elseif input.KeyCode == Enum.KeyCode.Y then
+        typingYards = true
+        typedYards = ""
+        refresh()
+    end
+end)
+
+refresh()
+print("[StatCard] Loaded. N toggle | T lock | 1 completions | 2 attempts | 3 both | Y = type yards")
