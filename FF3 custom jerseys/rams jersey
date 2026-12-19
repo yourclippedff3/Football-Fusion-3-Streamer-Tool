@@ -1,0 +1,475 @@
+Rams jerseys--[[
+    how to change the jersey colors (read this lol)
+
+    note: the uniform applies to your WHOLE TEAM, not just u (client side - only u see it).
+    it keeps itself applied automatically every ~1.5s, so NOBODY has to reset - teammates
+    that respawn or join just get it on their own. flip Enabled off to stop it.
+
+    easy way - just edit the Uniform = { } table down in the config.
+    every color is Color3.fromRGB(r, g, b), so just swap the numbers (each one is 0-255).
+        Primary    -> the jersey + pants + sleeves (the main color)
+        Secondary  -> gloves + socks
+        Helmet     -> helmet
+        Shoes      -> cleats
+        ShortSocks -> the short socks
+    flip Enabled to true and it re-applies every time u respawn. done.
+
+    if u dont know what rgb a team uses and wanna grab the real colors, use dex:
+        1. run dex (dark dex / dex explorer, whatever u got)
+        2. in the tree go to  workspace > (your username) > Uniform
+           if its not there try  Players > (your username) > Character > Uniform
+        3. click a part - Shirt, Helmet, LeftGlove, etc
+        4. open Properties on the right, scroll to "Color" -> thats the rgb its using rn
+        5. copy that rgb into the matching group in the config below
+           (Shirt = Primary, gloves/socks = Secondary, and so on)
+
+    you can also just do it from console without editing the file:
+        getgenv().StadiumHub.Uniform.set("Primary", 0, 90, 200)
+        getgenv().StadiumHub.Uniform.enable(true)
+
+    custom helmet + real pants (the new stuff):
+        HelmetAccessory -> a HELMET ACCESSORY id (the wearable kind from the avatar shop /
+                           catalog). it loads it, sticks it on the head, and hides the default
+                           helmet. (theres a football helmet pasted in rn so u can see it)
+        HelmetScale     -> number to resize it if its too big/small (1 = default)
+        HelmetYOffset   -> raises/lowers the helmet on the head. if it spawns too low and
+                           clips into the jersey, bump this up (try 0.3, 0.5, etc). negative
+                           lowers it.
+        Pants           -> a real roblox pants asset id, puts ACTUAL pants on over the uniform
+                           (auto hides the uniform pants so the real ones show)
+        Shirt           -> same deal but for a real shirt
+        paste just the number id for any of these, it handles the rest.
+
+        IMPORTANT on the helmet: it MUST be an ACCESSORY (avatar shop / catalog item), not a
+        toolbox model and not a mesh. go to the avatar shop, search "football helmet", open
+        one, the number in the page url is the id. a toolbox MODEL will NOT work - thats the
+        "could not fetch" error u hit (a model isnt a mesh, roblox cant load it as one).
+        if its floating or huge just tweak HelmetScale.
+
+        from console:
+            getgenv().StadiumHub.Uniform.setHelmetAccessory(15873403447)
+            getgenv().StadiumHub.Uniform.setPants(123456789)
+
+    thats it, lmk if u need anything
+]]
+
+local Config = {
+    TargetFootprint = 878,
+    FieldFloorY = 3,
+
+    Stadiums = {
+        ["Hard Rock Stadium"]       = {id = "105560484587652", yOffset = -65},
+        ["MetLife Stadium"]         = {id = "128880572793740"},
+        ["NRG Stadium"]             = {id = "122053066423880"},
+        ["ATL Stadium"]             = {id = "102508729126632"},
+        ["Allegiant Stadium"]       = {id = "10443124232"},
+        ["LFG Sofi Stadium"]        = {id = "129578443855130"},
+        ["Sofi Stadium (Original)"] = {id = "117813679762305"},
+        ["Bank of America Stadium"] = {id = "17045890116"},
+        ["Yankees Stadium"]         = {id = "91730891461231", yOffset = -100},
+        ["Ohio State Stadium"]      = {id = "79063725915602"},
+        ["LFG Stadium"]             = {id = "86549028797859"},
+        ["LFG Seattle Stadium"]     = {id = "96320880950767"},
+        ["LFG Final 4"]             = {id = "108853963358748"},
+        ["LFG Oakland"]             = {id = "99699228918585"},
+        ["Legendary Bowl"]          = {id = "79363194618291"},
+        ["KXN Jacksonville"]        = {id = "81486329153474"},
+        ["KXN Superbowl"]           = {id = "138008450693948"},
+        ["KXN Park"]                = {id = "122501650612756"},
+        ["PVD LFG KXN"]             = {id = "104237246755337"},
+        ["Lambeau (Green Bay)"]     = {id = "107766286423042"},
+        ["Pro Bowl"]                = {id = "96945494758192"},
+        ["Eugene (Oregon)"]         = {id = "75226895406985"},
+        ["Levi Stadium"]            = {id = "348676616"},
+        ["Rose Bowl (UCLA)"]        = {id = "103062181552408"},
+        ["Sam Boyd Stadium"]        = {id = "58415341"},
+        ["Oregon Stadium"]          = {id = "12654186560"},
+        ["Lincoln Way East"]        = {id = "565741004"},
+        ["Allen Eagles Stadium"]    = {id = "11525574554"},
+        ["Raymond James"]           = {id = "87444860746113"},
+        ["Texas Tech Stadium"]      = {id = "1154554405"},
+        ["Auburn Stadium"]          = {id = "15384106035"},
+        ["Newark Stadium"]          = {id = "9283573773"},
+        ["US Bank Stadium"]         = {id = "5727354387"},
+        ["Houston Texans"]          = {id = "1885875010"},
+    },
+
+    Uniform = {
+        Enabled = true,
+        Primary    = Color3.fromRGB(0, 53, 148),
+        Secondary  = Color3.fromRGB(255, 184, 28),
+        Helmet     = Color3.fromRGB(255, 255, 255),
+        Shoes      = Color3.fromRGB(255, 255, 255),
+        ShortSocks = Color3.fromRGB(255, 184, 28),
+        HelmetAccessory = "257167512",
+        HelmetScale     = 1,
+        HelmetYOffset   = 0.2,
+        Pants           = "",
+        Shirt           = "",
+    },
+
+    UniformGroups = {
+        Primary    = {"Shirt", "LeftPants", "RightPants", "ShoulderPads", "LeftShortSleeve", "RightShortSleeve", "LeftPit", "RightPit"},
+        Secondary  = {"LeftGlove", "RightGlove", "LeftSock", "RightSock"},
+        Helmet     = {"Helmet"},
+        Shoes      = {"LeftShoe", "RightShoe"},
+        ShortSocks = {"LeftShortSock", "RightShortSock"},
+    },
+}
+
+local Players = game:GetService("Players")
+local localPlayer = Players.LocalPlayer
+local HttpService = game:GetService("HttpService")
+
+local active = {name = nil, model = nil, id = nil, scale = nil, yOffset = 0}
+
+local function hideDefault(hidden)
+    local original = workspace:FindFirstChild("Models") and workspace.Models:FindFirstChild("Stadium")
+    if not original then return end
+    for _, part in ipairs(original:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("Decal") or part:IsA("Texture") then
+            part.LocalTransparencyModifier = hidden and 1 or 0
+        end
+    end
+end
+
+local function killShadows(model)
+    task.spawn(function()
+        local count = 0
+        for _, part in ipairs(model:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CastShadow = false
+                count += 1
+                if count % 150 == 0 then task.wait() end
+            end
+        end
+    end)
+end
+
+local function place()
+    local model = active.model
+    if not model then return end
+    local FF3 = Config.FieldFloorY
+
+    model:PivotTo(CFrame.new())
+    local _, raw = model:GetBoundingBox()
+    active.scale = active.scale or (Config.TargetFootprint / math.max(raw.X, raw.Z, 1))
+    model:ScaleTo(active.scale)
+
+    model:PivotTo(CFrame.new())
+    local _, sized = model:GetBoundingBox()
+    local yaw = sized.Z >= sized.X and 0 or 90
+
+    model:PivotTo(CFrame.Angles(0, math.rad(yaw), 0))
+    local box, size = model:GetBoundingBox()
+    local height = FF3 - (box.Position.Y - size.Y / 2) + active.yOffset
+    model:PivotTo(CFrame.new(-box.Position.X, height, -box.Position.Z) * CFrame.Angles(0, math.rad(yaw), 0))
+end
+
+local Stadiums = {}
+
+function Stadiums.getActive()
+    return active
+end
+
+function Stadiums.restore()
+    if active.model then active.model:Destroy() end
+    active = {name = nil, model = nil, id = nil, scale = nil, yOffset = 0}
+    hideDefault(false)
+end
+
+function Stadiums.loadId(id, label, presetScale, presetYOffset)
+    if active.model then active.model:Destroy() active.model = nil end
+    hideDefault(true)
+
+    local ok, models = pcall(game.GetObjects, game, "rbxassetid://" .. id)
+    if not ok or not models or not models[1] then
+        warn("Stadiums: could not load " .. tostring(label) .. " (" .. tostring(models) .. ")")
+        return false
+    end
+
+    active.model = models[1]
+    active.model.Name = "CustomStadium"
+    active.model.Parent = workspace
+    active.name = label
+    active.id = id
+    active.scale = presetScale
+    active.yOffset = presetYOffset or 0
+    place()
+    killShadows(active.model)
+    return true
+end
+
+function Stadiums.loadPreset(name)
+    local entry = Config.Stadiums[name]
+    if not entry then return false end
+    return Stadiums.loadId(entry.id, name, entry.scale, entry.yOffset)
+end
+
+function Stadiums.rescale(delta)
+    if not active.model then return end
+    active.scale = math.max(0.05, (active.scale or 1) + delta)
+    place()
+end
+
+function Stadiums.setScale(scale)
+    if not active.model then return end
+    active.scale = math.max(0.05, scale)
+    place()
+end
+
+function Stadiums.nudgeHeight(delta)
+    if not active.model then return end
+    active.yOffset += delta
+    active.model:PivotTo(active.model:GetPivot() + Vector3.new(0, delta, 0))
+end
+
+function Stadiums.search(query, max)
+    local results = {}
+    local ok, res = pcall(request, {
+        Url = "https://apis.roblox.com/toolbox-service/v1/marketplace/10?keyword=" .. HttpService:UrlEncode(query) .. "&limit=" .. (max or 12) .. "&sortType=0",
+        Method = "GET",
+        Headers = {["User-Agent"] = "Roblox/WinInet"},
+    })
+    if not ok or not res or res.StatusCode ~= 200 then return results end
+
+    local ids = {}
+    for id in res.Body:gmatch('"id":(%d+)') do table.insert(ids, id) end
+    if #ids == 0 then return results end
+
+    local names = {}
+    local okD, det = pcall(request, {
+        Url = "https://apis.roblox.com/toolbox-service/v1/items/details?assetIds=" .. table.concat(ids, ","),
+        Method = "GET",
+        Headers = {["User-Agent"] = "Roblox/WinInet"},
+    })
+    if okD and det and det.StatusCode == 200 then
+        for chunk in (det.Body .. '"creator"'):gmatch('"asset":(.-)"creator"') do
+            local id = chunk:match('"id":(%d+)')
+            local nm = chunk:match('"name":"(.-)"')
+            if id and nm then names[id] = nm end
+        end
+    end
+
+    for _, id in ipairs(ids) do
+        table.insert(results, {id = id, name = names[id] or ("Model " .. id)})
+    end
+    return results
+end
+
+local Uniform = {}
+
+local function assetUrl(value)
+    if not value or value == "" then return "" end
+    value = tostring(value)
+    if value:match("^%d+$") then return "rbxassetid://" .. value end
+    return value
+end
+
+local function teammates()
+    local team = localPlayer.Team
+    local chars = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Team == team and p.Character then table.insert(chars, p.Character) end
+    end
+    return chars
+end
+
+local helmetTemplate, helmetTemplateId
+local function getHelmetTemplate()
+    local id = assetUrl(Config.Uniform.HelmetAccessory)
+    if id == "" then
+        if helmetTemplate then helmetTemplate:Destroy() end
+        helmetTemplate, helmetTemplateId = nil, nil
+        return nil
+    end
+    if helmetTemplate and helmetTemplateId == id then return helmetTemplate end
+    if helmetTemplate then helmetTemplate:Destroy() helmetTemplate = nil end
+    local ok, objs = pcall(game.GetObjects, game, id)
+    if not ok or not objs or not objs[1] then
+        warn("[Uniform] helmet accessory failed to load: " .. id)
+        return nil
+    end
+    helmetTemplate, helmetTemplateId = objs[1], id
+    return helmetTemplate
+end
+
+local function applyColorsTo(char)
+    local uniform = char:FindFirstChild("Uniform")
+    if not uniform then return end
+    for group, names in pairs(Config.UniformGroups) do
+        local color = Config.Uniform[group]
+        if color then
+            for _, partName in ipairs(names) do
+                local part = uniform:FindFirstChild(partName)
+                if part and part:IsA("BasePart") then part.Color = color end
+            end
+        end
+    end
+end
+
+local function applyClothingTo(char)
+    local uniform = char:FindFirstChild("Uniform")
+    local function clothing(class, prop, asset, hide)
+        local url = assetUrl(asset)
+        local item = char:FindFirstChild("StadiumHub_" .. class)
+        if url ~= "" then
+            if not item then
+                item = Instance.new(class)
+                item.Name = "StadiumHub_" .. class
+                item.Parent = char
+            end
+            item[prop] = url
+        elseif item then
+            item:Destroy()
+        end
+        if uniform then
+            for _, name in ipairs(hide) do
+                local part = uniform:FindFirstChild(name)
+                if part and part:IsA("BasePart") then
+                    part.LocalTransparencyModifier = url ~= "" and 1 or 0
+                end
+            end
+        end
+    end
+    clothing("Pants", "PantsTemplate", Config.Uniform.Pants, {"LeftPants", "RightPants"})
+    clothing("Shirt", "ShirtTemplate", Config.Uniform.Shirt, {"Shirt", "LeftShortSleeve", "RightShortSleeve"})
+end
+
+local function applyHelmetTo(char)
+    local head = char:FindFirstChild("Head")
+    local existing = char:FindFirstChild("StadiumHub_Helmet")
+    if existing then existing:Destroy() end
+
+    local template = getHelmetTemplate()
+    if not template or not head then return end
+
+    local acc = template:Clone()
+    acc.Name = "StadiumHub_Helmet"
+    local handle = (acc:IsA("Accessory") and acc:FindFirstChild("Handle")) or (acc:IsA("BasePart") and acc) or acc:FindFirstChildWhichIsA("BasePart")
+    if not handle then acc.Parent = char return end
+
+    for _, w in ipairs(handle:GetChildren()) do
+        if w:IsA("Weld") or w:IsA("AccessoryWeld") or w:IsA("Motor6D") or w:IsA("WeldConstraint") then w:Destroy() end
+    end
+    handle.Anchored = false
+    handle.CanCollide = false
+    handle.Massless = true
+
+    local scale = Config.Uniform.HelmetScale or 1
+    if scale ~= 1 then
+        local mesh = handle:FindFirstChildWhichIsA("SpecialMesh")
+        if mesh then mesh.Scale = mesh.Scale * scale end
+    end
+
+    local yOffset = Config.Uniform.HelmetYOffset or 0
+    local accAtt = handle:FindFirstChild("HatAttachment")
+    local headAtt = head:FindFirstChild("HatAttachment")
+    local weld = Instance.new("Weld")
+    weld.Part0 = head
+    weld.Part1 = handle
+    if accAtt and headAtt then
+        weld.C0 = headAtt.CFrame * CFrame.new(0, yOffset, 0)
+        weld.C1 = accAtt.CFrame
+    else
+        weld.C0 = CFrame.new(0, yOffset, 0)
+    end
+    weld.Parent = handle
+    acc.Parent = char
+
+    local uniform = char:FindFirstChild("Uniform")
+    if uniform then
+        local helmet = uniform:FindFirstChild("Helmet")
+        if helmet then helmet:Destroy() end
+    end
+end
+
+local function applyToChar(char)
+    if not char then return end
+    pcall(applyColorsTo, char)
+    pcall(applyClothingTo, char)
+    pcall(applyHelmetTo, char)
+end
+Uniform.applyToChar = applyToChar
+
+local function maintainChar(char)
+    if not char then return end
+    pcall(applyColorsTo, char)
+    pcall(applyClothingTo, char)
+    if assetUrl(Config.Uniform.HelmetAccessory) ~= "" and not char:FindFirstChild("StadiumHub_Helmet") then
+        pcall(applyHelmetTo, char)
+    end
+end
+
+function Uniform.apply()
+    getHelmetTemplate()
+    for _, char in ipairs(teammates()) do
+        applyToChar(char)
+    end
+end
+
+function Uniform.set(group, r, g, b)
+    Config.Uniform[group] = Color3.fromRGB(r, g, b)
+    if Config.Uniform.Enabled then Uniform.apply() end
+end
+
+function Uniform.setHelmetAccessory(assetId)
+    Config.Uniform.HelmetAccessory = assetId or ""
+    if Config.Uniform.Enabled then Uniform.apply() end
+end
+
+function Uniform.setHelmetYOffset(offset)
+    Config.Uniform.HelmetYOffset = offset or 0
+    if Config.Uniform.Enabled then Uniform.apply() end
+end
+
+function Uniform.setPants(assetId)
+    Config.Uniform.Pants = assetId or ""
+    if Config.Uniform.Enabled then Uniform.apply() end
+end
+
+function Uniform.setShirt(assetId)
+    Config.Uniform.Shirt = assetId or ""
+    if Config.Uniform.Enabled then Uniform.apply() end
+end
+
+function Uniform.enable(on)
+    Config.Uniform.Enabled = on
+    if on then Uniform.apply() end
+end
+
+local function watchPlayer(player)
+    player.CharacterAdded:Connect(function(char)
+        if not Config.Uniform.Enabled then return end
+        if player.Team ~= localPlayer.Team then return end
+        task.wait(1.5)
+        for _ = 1, 3 do
+            applyToChar(char)
+            task.wait(0.5)
+        end
+    end)
+end
+
+for _, p in ipairs(Players:GetPlayers()) do watchPlayer(p) end
+Players.PlayerAdded:Connect(watchPlayer)
+
+localPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+    if Config.Uniform.Enabled then Uniform.apply() end
+end)
+
+getgenv().__stadiumHubGen = (getgenv().__stadiumHubGen or 0) + 1
+local GEN = getgenv().__stadiumHubGen
+task.spawn(function()
+    while GEN == getgenv().__stadiumHubGen do
+        if Config.Uniform.Enabled then
+            getHelmetTemplate()
+            for _, char in ipairs(teammates()) do
+                maintainChar(char)
+            end
+        end
+        task.wait(1.5)
+    end
+end)
+
+getgenv().StadiumHub = {Config = Config, Stadiums = Stadiums, Uniform = Uniform}
+return getgenv().StadiumHub
