@@ -1,0 +1,1548 @@
+--[[
+    Stadium Hub — Tabs: Uniform + Helmet + Collar + Mouthpiece
+    RIGHT SHIFT toggles panel | Q still toggles mouthpieces
+]]
+
+local LEFT_ID_DEFAULT  = "138227636244912"
+local RIGHT_ID_DEFAULT = "138227636244912"
+
+local Config = {
+    Uniform = {
+        Enabled = true,
+        Primary    = Color3.fromRGB(0, 48, 135),
+        Secondary  = Color3.fromRGB(255, 255, 255),
+        Shoes      = Color3.fromRGB(255, 255, 255),
+        ShortSocks = Color3.fromRGB(255, 255, 255),
+    },
+    EnemyUniform = {
+        Enabled = false,
+        Primary    = Color3.fromRGB(200, 30, 40),
+        Secondary  = Color3.fromRGB(255, 255, 255),
+        Shoes      = Color3.fromRGB(0, 0, 0),
+        ShortSocks = Color3.fromRGB(0, 0, 0),
+    },
+    UniformGroups = {
+        Primary    = {"Shirt", "LeftPants", "RightPants", "ShoulderPads", "LeftShortSleeve", "RightShortSleeve", "LeftPit", "RightPit"},
+        Secondary  = {"LeftGlove", "RightGlove", "LeftSock", "RightSock"},
+        Shoes      = {"LeftShoe", "RightShoe"},
+        ShortSocks = {"LeftShortSock", "RightShortSock"},
+    },
+    HelmetColor = {
+        Enabled = true,
+        Color = Color3.fromRGB(0, 48, 135),
+        AutoKeep = true,
+    },
+    Mouthpiece = {
+        AssetId = 109509204324566,
+        Offset = Vector3.new(0.00, -0.80, -0.85),
+        Rotation = Vector3.new(-15, 0, 0),
+        Scale = 1.00,
+        MaxSwingAngle = 25,
+        ToggleKey = Enum.KeyCode.Q,
+        SkipQB = true,
+        CoveragePercent = 0.7,
+    },
+}
+
+local currentLeftId  = LEFT_ID_DEFAULT
+local currentRightId = RIGHT_ID_DEFAULT
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local InsertService = game:GetService("InsertService")
+local RunService = game:GetService("RunService")
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+-- ============================================================
+-- HELMET COLOR
+-- ============================================================
+local function applyHelmetColorTo(char, color)
+    if not char then return false end
+    local hits = 0
+    for _, v in ipairs(char:GetDescendants()) do
+        if v:IsA("BasePart") and v.Name:lower():find("helmet") then
+            v.Color = color
+            local mesh = v:FindFirstChildOfClass("SpecialMesh")
+            if mesh then mesh.TextureId = "" end
+            if v:IsA("MeshPart") then v.TextureID = "" end
+            hits = hits + 1
+        end
+    end
+    return hits > 0
+end
+
+-- ============================================================
+-- HELMET LOGOS
+-- ============================================================
+local function applyLogosTo(char)
+    if not char then return end
+    local uniform = char:FindFirstChild("Uniform")
+    if not uniform then return end
+    local helmet = uniform:FindFirstChild("Helmet")
+    if not helmet then return end
+
+    if currentLeftId ~= "" then
+        local leftLogo = helmet:FindFirstChild("LeftLogo")
+        if leftLogo then
+            local decal = leftLogo:FindFirstChildOfClass("Decal")
+            if decal then decal.Texture = "rbxassetid://" .. currentLeftId end
+        end
+    end
+
+    if currentRightId ~= "" then
+        local rightLogo = helmet:FindFirstChild("RightLogo")
+        if rightLogo then
+            local decal = rightLogo:FindFirstChildOfClass("Decal")
+            if decal then decal.Texture = "rbxassetid://" .. currentRightId end
+        end
+    end
+end
+
+-- ============================================================
+-- TARGETS
+-- ============================================================
+local function isEnemy(p)
+    if p == localPlayer then return false end
+    if p.Team == nil then return true end
+    return p.Team ~= localPlayer.Team
+end
+
+local function getTargets(mode)
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character then
+            if mode == "all" then
+                table.insert(list, p.Character)
+            elseif mode == "team" and p.Team == localPlayer.Team then
+                table.insert(list, p.Character)
+            elseif mode == "enemy" and isEnemy(p) then
+                table.insert(list, p.Character)
+            end
+        end
+    end
+    return list
+end
+
+local function applyColorsTo(char, uniformTable)
+    local uniform = char:FindFirstChild("Uniform")
+    if uniform then
+        for group, names in pairs(Config.UniformGroups) do
+            local color = uniformTable[group]
+            if color then
+                for _, n in ipairs(names) do
+                    local part = uniform:FindFirstChild(n)
+                    if part and part:IsA("BasePart") then part.Color = color end
+                    if part then
+                        for _, sub in ipairs(part:GetDescendants()) do
+                            if sub:IsA("BasePart") then sub.Color = color end
+                        end
+                    end
+                end
+            end
+        end
+    else
+        local nameToColor = {}
+        for group, names in pairs(Config.UniformGroups) do
+            local color = uniformTable[group]
+            if color then
+                for _, n in ipairs(names) do nameToColor[n] = color end
+            end
+        end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and nameToColor[part.Name] then
+                part.Color = nameToColor[part.Name]
+            end
+        end
+    end
+end
+
+local function applyMode(mode)
+    local target = (mode == "enemy") and Config.EnemyUniform or Config.Uniform
+    for _, char in ipairs(getTargets(mode)) do
+        pcall(applyColorsTo, char, target)
+        pcall(applyLogosTo, char)
+        if Config.HelmetColor.Enabled then
+            pcall(applyHelmetColorTo, char, Config.HelmetColor.Color)
+        end
+    end
+end
+
+-- ============================================================
+-- MOUTHPIECE LOGIC
+-- ============================================================
+local activeMouthpieces = {}
+local playerRandomColor = {}
+local eligibleCache = {}
+
+local COLOR_PALETTE = {
+    {name = "Pink",  color = Color3.fromRGB(255, 105, 180)},
+    {name = "Red",   color = Color3.fromRGB(220, 30, 40)},
+    {name = "Black", color = Color3.fromRGB(20, 20, 20)},
+    {name = "White", color = Color3.fromRGB(240, 240, 240)},
+    {name = "Blue",  color = Color3.fromRGB(30, 80, 200)},
+    {name = "Green", color = Color3.fromRGB(40, 180, 80)},
+}
+
+local teamColorChoice = "Pink"
+local enemyColorChoice = "Red"
+local teamRandom = false
+local enemyRandom = false
+
+local function findFirstBasePart(root)
+    if root:IsA("BasePart") then return root end
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") then return d end
+    end
+    return nil
+end
+
+local function loadMouthpiecePart()
+    local ok, objs = pcall(function()
+        return game:GetObjects("rbxassetid://" .. Config.Mouthpiece.AssetId)
+    end)
+    local container
+    if ok and objs and objs[1] then
+        container = objs[1]
+    else
+        local ok2, asset = pcall(function()
+            return InsertService:LoadAsset(Config.Mouthpiece.AssetId)
+        end)
+        if ok2 and asset then container = asset end
+    end
+    if not container then return nil end
+    local basePart = findFirstBasePart(container)
+    if not basePart then container:Destroy() return nil end
+    local piece = basePart:Clone()
+    for _, d in ipairs(piece:GetDescendants()) do
+        if d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+    end
+    container:Destroy()
+    return piece
+end
+
+local function applyMouthpieceScale(piece, scale)
+    if scale == 1 then return end
+    if piece:IsA("MeshPart") then
+        piece.Size = piece.Size * scale
+    else
+        local mesh = piece:FindFirstChildOfClass("SpecialMesh")
+        if mesh then mesh.Scale = Vector3.new(scale, scale, scale) end
+    end
+end
+
+local function isPlayerQB(player)
+    local char = player.Character
+    if not char then return false end
+    if char:GetAttribute("IsQB") == true then return true end
+    if char:GetAttribute("QB") == true then return true end
+    if player:GetAttribute("IsQB") == true then return true end
+    for _, obj in ipairs(char:GetDescendants()) do
+        local n = obj.Name:lower()
+        if n == "qb" or n == "qb1" or n:find("quarterback") then return true end
+    end
+    return false
+end
+
+local function shouldPlayerGetOne(player, forceReroll)
+    if Config.Mouthpiece.SkipQB and isPlayerQB(player) then return false end
+    if forceReroll or eligibleCache[player] == nil then
+        eligibleCache[player] = math.random() < Config.Mouthpiece.CoveragePercent
+    end
+    return eligibleCache[player]
+end
+
+local function rollEligibility()
+    eligibleCache = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if Config.Mouthpiece.SkipQB and isPlayerQB(p) then
+            eligibleCache[p] = false
+        else
+            eligibleCache[p] = math.random() < Config.Mouthpiece.CoveragePercent
+        end
+    end
+end
+
+local function rollRandomFor(player)
+    local preset = COLOR_PALETTE[math.random(1, #COLOR_PALETTE)]
+    playerRandomColor[player] = preset
+    return preset
+end
+
+local function getColorForPlayer(player)
+    local sameTeam = (player.Team == localPlayer.Team)
+    local isRandom = sameTeam and teamRandom or (not sameTeam and enemyRandom)
+    if isRandom then
+        if not playerRandomColor[player] then rollRandomFor(player) end
+        return playerRandomColor[player]
+    end
+    local chosenName = sameTeam and teamColorChoice or enemyColorChoice
+    for _, preset in ipairs(COLOR_PALETTE) do
+        if preset.name == chosenName then return preset end
+    end
+    return COLOR_PALETTE[1]
+end
+
+local function applyMouthpieceColor(piece, colorPreset)
+    piece.Color = colorPreset.color
+    piece.Material = Enum.Material.SmoothPlastic
+    for _, d in ipairs(piece:GetDescendants()) do
+        if d:IsA("BasePart") then
+            d.Color = colorPreset.color
+            d.Material = Enum.Material.SmoothPlastic
+        end
+    end
+end
+
+local function attachForPlayer(player)
+    if not player or not player.Character then return end
+    local char = player.Character
+    local head = char:FindFirstChild("Head")
+    if not head then return end
+    if activeMouthpieces[player] then return end
+    if not shouldPlayerGetOne(player, false) then return end
+
+    local piece = loadMouthpiecePart()
+    if not piece then return end
+
+    piece.Name = "Mouthpiece"
+    piece.Anchored = false
+    piece.CanCollide = false
+    piece.CanTouch = false
+    piece.CanQuery = false
+    piece.Massless = false
+    piece.CastShadow = false
+
+    local sameTeam = (player.Team == localPlayer.Team)
+    if (sameTeam and teamRandom) or (not sameTeam and enemyRandom) then
+        rollRandomFor(player)
+    end
+
+    local colorPreset = getColorForPlayer(player)
+    applyMouthpieceColor(piece, colorPreset)
+
+    piece.CustomPhysicalProperties = PhysicalProperties.new(0.3, 0.7, 0.9, 1, 1)
+    applyMouthpieceScale(piece, Config.Mouthpiece.Scale)
+
+    piece.Parent = char
+    piece.CFrame = head.CFrame
+        * CFrame.new(Config.Mouthpiece.Offset)
+        * CFrame.Angles(
+            math.rad(Config.Mouthpiece.Rotation.X),
+            math.rad(Config.Mouthpiece.Rotation.Y),
+            math.rad(Config.Mouthpiece.Rotation.Z)
+        )
+
+    local motor = Instance.new("Motor6D")
+    motor.Name = "MouthpieceMotor"
+    motor.Part0 = head
+    motor.Part1 = piece
+    motor.C0 = CFrame.new(Config.Mouthpiece.Offset) * CFrame.Angles(
+        math.rad(Config.Mouthpiece.Rotation.X),
+        math.rad(Config.Mouthpiece.Rotation.Y),
+        math.rad(Config.Mouthpiece.Rotation.Z)
+    )
+    motor.C1 = CFrame.new()
+    motor.Parent = head
+
+    local lastHeadCF = head.CFrame
+
+    local conn = RunService.Heartbeat:Connect(function()
+        if not piece or not piece.Parent then return end
+        local h = char:FindFirstChild("Head")
+        if not h or not h.Parent then return end
+        local delta = (h.CFrame.Position - lastHeadCF.Position).Magnitude
+        local rotated = (h.CFrame.LookVector - lastHeadCF.LookVector).Magnitude
+        lastHeadCF = h.CFrame
+        local intensity = math.clamp((delta + rotated) * 30, 0, 1)
+        if intensity < 0.02 then return end
+        local maxAngle = math.rad(Config.Mouthpiece.MaxSwingAngle) * intensity
+        local swingX = math.sin(tick() * 12) * maxAngle * 0.5
+        local swingZ = math.cos(tick() * 12) * maxAngle * 0.5
+        motor.C0 = CFrame.new(Config.Mouthpiece.Offset)
+            * CFrame.Angles(
+                math.rad(Config.Mouthpiece.Rotation.X) + swingX,
+                math.rad(Config.Mouthpiece.Rotation.Y),
+                math.rad(Config.Mouthpiece.Rotation.Z) + swingZ
+            )
+    end)
+
+    activeMouthpieces[player] = {
+        piece = piece, motor = motor, conn = conn,
+        character = char, color = colorPreset,
+    }
+end
+
+local function detachForPlayer(player)
+    local entry = activeMouthpieces[player]
+    if not entry then return end
+    if entry.conn then entry.conn:Disconnect() end
+    if entry.character then
+        local head = entry.character:FindFirstChild("Head")
+        if head then
+            local motor = head:FindFirstChild("MouthpieceMotor")
+            if motor then motor:Destroy() end
+        end
+    end
+    if entry.piece and entry.piece.Parent then entry.piece:Destroy() end
+    activeMouthpieces[player] = nil
+end
+
+local function applyMouthpiecesToEveryone()
+    rollEligibility()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if not (Config.Mouthpiece.SkipQB and isPlayerQB(p)) and eligibleCache[p] then
+            attachForPlayer(p)
+        end
+    end
+end
+
+local function removeMouthpiecesFromEveryone()
+    for player in pairs(activeMouthpieces) do
+        detachForPlayer(player)
+    end
+end
+
+local function refreshMouthpieceColors(rollNew)
+    for player, entry in pairs(activeMouthpieces) do
+        if entry.piece and entry.piece.Parent then
+            local sameTeam = (player.Team == localPlayer.Team)
+            local isRandom = sameTeam and teamRandom or (not sameTeam and enemyRandom)
+            if rollNew and isRandom then rollRandomFor(player) end
+            local newColor = getColorForPlayer(player)
+            applyMouthpieceColor(entry.piece, newColor)
+            entry.color = newColor
+        end
+    end
+end
+
+-- ============================================================
+-- STADIUM HUB GUI
+-- ============================================================
+local old = playerGui:FindFirstChild("StadiumHubGui")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "StadiumHubGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 420, 0, 720)
+frame.Position = UDim2.new(0, 12, 0, 12)
+frame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = false
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(60, 60, 80)
+stroke.Thickness = 1
+stroke.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 32)
+title.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+title.BorderSizePixel = 0
+title.Text = "  Stadium Hub"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(220, 220, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 10)
+titleCorner.Parent = title
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 32, 0, 24)
+closeBtn.Position = UDim2.new(1, -36, 0, 4)
+closeBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+closeBtn.BorderSizePixel = 0
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.Parent = frame
+local cbc = Instance.new("UICorner")
+cbc.CornerRadius = UDim.new(0, 6)
+cbc.Parent = closeBtn
+
+local reopenBtn = Instance.new("TextButton")
+reopenBtn.Size = UDim2.new(0, 160, 0, 36)
+reopenBtn.Position = UDim2.new(0, 12, 0, 12)
+reopenBtn.BackgroundColor3 = Color3.fromRGB(50, 100, 180)
+reopenBtn.BorderSizePixel = 0
+reopenBtn.Text = "🎨  Open Stadium Hub"
+reopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+reopenBtn.Font = Enum.Font.GothamBold
+reopenBtn.TextSize = 13
+reopenBtn.Visible = false
+reopenBtn.Parent = gui
+local rbc = Instance.new("UICorner")
+rbc.CornerRadius = UDim.new(0, 8)
+rbc.Parent = reopenBtn
+
+closeBtn.MouseButton1Click:Connect(function()
+    frame.Visible = false
+    reopenBtn.Visible = true
+end)
+reopenBtn.MouseButton1Click:Connect(function()
+    frame.Visible = true
+    reopenBtn.Visible = false
+end)
+
+-- Tabs
+local tabsBar = Instance.new("Frame")
+tabsBar.Size = UDim2.new(1, -20, 0, 30)
+tabsBar.Position = UDim2.new(0, 10, 0, 38)
+tabsBar.BackgroundTransparency = 1
+tabsBar.Parent = frame
+
+local tabList = Instance.new("UIListLayout")
+tabList.FillDirection = Enum.FillDirection.Horizontal
+tabList.Padding = UDim.new(0, 4)
+tabList.Parent = tabsBar
+
+local tabContents = {}
+local tabButtons = {}
+
+local function showTab(key)
+    for k, f in pairs(tabContents) do f.Visible = (k == key) end
+    for k, b in pairs(tabButtons) do
+        b.BackgroundColor3 = (k == key) and Color3.fromRGB(70, 90, 150) or Color3.fromRGB(45, 45, 60)
+        b.TextColor3 = (k == key) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
+    end
+end
+
+local function makeTab(key, label, widthScale)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(widthScale, -4, 1, 0)
+    b.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+    b.BorderSizePixel = 0
+    b.Text = label
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.TextColor3 = Color3.fromRGB(220, 220, 220)
+    b.Parent = tabsBar
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = b
+    b.MouseButton1Click:Connect(function() showTab(key) end)
+    tabButtons[key] = b
+
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1, -20, 1, -220)
+    content.Position = UDim2.new(0, 10, 0, 160)
+    content.BackgroundTransparency = 1
+    content.Visible = false
+    content.Parent = frame
+    tabContents[key] = content
+    return content
+end
+
+local uniformTab = makeTab("uniform", "Uniform", 0.25)
+local helmetTab  = makeTab("helmet",  "Helmet",  0.25)
+local collarTab  = makeTab("collar",  "Collar",  0.25)
+local mouthTab   = makeTab("mouth",   "Mouth",   0.25)
+
+-- Mode row
+local modeLbl = Instance.new("TextLabel")
+modeLbl.Size = UDim2.new(1, -20, 0, 20)
+modeLbl.Position = UDim2.new(0, 10, 0, 108)
+modeLbl.BackgroundTransparency = 1
+modeLbl.Text = "Apply to:"
+modeLbl.Font = Enum.Font.GothamBold
+modeLbl.TextSize = 13
+modeLbl.TextColor3 = Color3.fromRGB(180, 180, 200)
+modeLbl.TextXAlignment = Enum.TextXAlignment.Left
+modeLbl.Parent = frame
+
+local mode = "team"
+local modeButtons = {}
+local function makeModeBtn(key, label, x)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 126, 0, 26)
+    b.Position = UDim2.new(0, x, 0, 132)
+    b.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+    b.BorderSizePixel = 0
+    b.Text = label
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 12
+    b.TextColor3 = Color3.fromRGB(220, 220, 220)
+    b.Parent = frame
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = b
+    b.MouseButton1Click:Connect(function()
+        mode = key
+        for k, btn in pairs(modeButtons) do
+            btn.BackgroundColor3 = (k == key) and Color3.fromRGB(70, 90, 150) or Color3.fromRGB(45, 45, 60)
+        end
+        applyMode(mode)
+    end)
+    modeButtons[key] = b
+end
+makeModeBtn("team", "Your Team", 10)
+makeModeBtn("enemy", "Enemy Team", 142)
+makeModeBtn("all", "All", 274)
+modeButtons["team"].BackgroundColor3 = Color3.fromRGB(70, 90, 150)
+
+-- Slider helper
+local activeSlider = nil
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        activeSlider = nil
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not activeSlider then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement
+        and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local rel = math.clamp(
+        (input.Position.X - activeSlider.bar.AbsolutePosition.X) / activeSlider.bar.AbsoluteSize.X,
+        0, 1
+    )
+    activeSlider.onUpdate(rel)
+end)
+
+local function makeSlider(parent, name, channel, yPos, sliders, onUpdate)
+    local nl = Instance.new("TextLabel")
+    nl.Size = UDim2.new(0, 15, 0, 16)
+    nl.Position = UDim2.new(0, 8, 0, yPos)
+    nl.BackgroundTransparency = 1
+    nl.Text = name
+    nl.Font = Enum.Font.GothamBold
+    nl.TextSize = 11
+    nl.TextColor3 = Color3.fromRGB(180, 180, 200)
+    nl.Parent = parent
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -70, 0, 16)
+    bar.Position = UDim2.new(0, 28, 0, yPos)
+    bar.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    bar.BorderSizePixel = 0
+    bar.Active = true
+    bar.Parent = parent
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 4)
+    bc.Parent = bar
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(sliders[channel] / 255, 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(120, 180, 255)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+    local fc = Instance.new("UICorner")
+    fc.CornerRadius = UDim.new(0, 4)
+    fc.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 8, 1.6, 0)
+    knob.Position = UDim2.new(sliders[channel] / 255, -4, -0.3, 0)
+    knob.BackgroundColor3 = Color3.fromRGB(230, 230, 240)
+    knob.BorderSizePixel = 0
+    knob.Parent = bar
+    local kc = Instance.new("UICorner")
+    kc.CornerRadius = UDim.new(1, 0)
+    kc.Parent = knob
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Size = UDim2.new(0, 30, 0, 16)
+    valLbl.Position = UDim2.new(1, -34, 0, yPos)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text = tostring(sliders[channel])
+    valLbl.Font = Enum.Font.Code
+    valLbl.TextSize = 11
+    valLbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    valLbl.Parent = parent
+
+    local function applyValue(rel)
+        local v = math.floor(rel * 255 + 0.5)
+        sliders[channel] = v
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, -4, -0.3, 0)
+        valLbl.Text = tostring(v)
+        if onUpdate then onUpdate() end
+    end
+
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            local rel = math.clamp(
+                (input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X,
+                0, 1
+            )
+            applyValue(rel)
+            activeSlider = { bar = bar, onUpdate = applyValue }
+        end
+    end)
+end
+
+-- ============================================================
+-- UNIFORM TAB CONTENT
+-- ============================================================
+local colorRows = {}
+local COLORS = {
+    Primary    = {"Primary (Jersey/Pants)", Config.Uniform.Primary},
+    Secondary  = {"Secondary (Gloves/Socks)", Config.Uniform.Secondary},
+    Shoes      = {"Shoes", Config.Uniform.Shoes},
+    ShortSocks = {"Short Socks", Config.Uniform.ShortSocks},
+}
+
+local uniformScroll = Instance.new("ScrollingFrame")
+uniformScroll.Size = UDim2.new(1, 0, 1, -40)
+uniformScroll.BackgroundTransparency = 1
+uniformScroll.BorderSizePixel = 0
+uniformScroll.ScrollBarThickness = 5
+uniformScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+uniformScroll.Parent = uniformTab
+
+local uy = 0
+for key, info in pairs(COLORS) do
+    local label = info[1]
+    local startColor = info[2]
+
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, -10, 0, 70)
+    container.Position = UDim2.new(0, 5, 0, uy)
+    container.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    container.BorderSizePixel = 0
+    container.Parent = uniformScroll
+    local cc = Instance.new("UICorner")
+    cc.CornerRadius = UDim.new(0, 6)
+    cc.Parent = container
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -70, 0, 20)
+    lbl.Position = UDim2.new(0, 8, 0, 4)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12
+    lbl.TextColor3 = Color3.fromRGB(200, 200, 220)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = container
+
+    local swatch = Instance.new("Frame")
+    swatch.Size = UDim2.new(0, 50, 0, 20)
+    swatch.Position = UDim2.new(1, -58, 0, 4)
+    swatch.BackgroundColor3 = startColor
+    swatch.BorderSizePixel = 0
+    swatch.Parent = container
+    local sc = Instance.new("UICorner")
+    sc.CornerRadius = UDim.new(0, 4)
+    sc.Parent = swatch
+
+    local sliders = {
+        r = math.floor(startColor.R * 255),
+        g = math.floor(startColor.G * 255),
+        b = math.floor(startColor.B * 255),
+    }
+    colorRows[key] = startColor
+
+    local function updateRow()
+        local c = Color3.fromRGB(sliders.r, sliders.g, sliders.b)
+        swatch.BackgroundColor3 = c
+        colorRows[key] = c
+    end
+
+    makeSlider(container, "R", "r", 26, sliders, updateRow)
+    makeSlider(container, "G", "g", 43, sliders, updateRow)
+    makeSlider(container, "B", "b", 60, sliders, updateRow)
+
+    uy += 76
+end
+uniformScroll.CanvasSize = UDim2.new(0, 0, 0, uy + 20)
+
+local applyUniformBtn = Instance.new("TextButton")
+applyUniformBtn.Size = UDim2.new(1, -10, 0, 34)
+applyUniformBtn.Position = UDim2.new(0, 5, 1, -40)
+applyUniformBtn.BackgroundColor3 = Color3.fromRGB(50, 140, 70)
+applyUniformBtn.BorderSizePixel = 0
+applyUniformBtn.Text = "Apply Uniform Colors"
+applyUniformBtn.Font = Enum.Font.GothamBold
+applyUniformBtn.TextSize = 13
+applyUniformBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+applyUniformBtn.Parent = uniformTab
+local aubc = Instance.new("UICorner")
+aubc.CornerRadius = UDim.new(0, 8)
+aubc.Parent = applyUniformBtn
+
+applyUniformBtn.MouseButton1Click:Connect(function()
+    local target = (mode == "enemy") and Config.EnemyUniform or Config.Uniform
+    for k, c in pairs(colorRows) do target[k] = c end
+    if mode == "enemy" then Config.EnemyUniform.Enabled = true end
+    applyMode(mode)
+    applyUniformBtn.Text = "Applied!"
+    task.wait(0.8)
+    applyUniformBtn.Text = "Apply Uniform Colors"
+end)
+
+-- ============================================================
+-- HELMET TAB CONTENT
+-- ============================================================
+local helmetSection = Instance.new("Frame")
+helmetSection.Size = UDim2.new(1, -10, 0, 150)
+helmetSection.Position = UDim2.new(0, 5, 0, 0)
+helmetSection.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+helmetSection.BorderSizePixel = 0
+helmetSection.Parent = helmetTab
+local hsc = Instance.new("UICorner")
+hsc.CornerRadius = UDim.new(0, 6)
+hsc.Parent = helmetSection
+
+local helmetTitle = Instance.new("TextLabel")
+helmetTitle.Size = UDim2.new(1, -110, 0, 20)
+helmetTitle.Position = UDim2.new(0, 8, 0, 4)
+helmetTitle.BackgroundTransparency = 1
+helmetTitle.Text = "Helmet Color"
+helmetTitle.Font = Enum.Font.GothamBold
+helmetTitle.TextSize = 12
+helmetTitle.TextColor3 = Color3.fromRGB(200, 200, 220)
+helmetTitle.TextXAlignment = Enum.TextXAlignment.Left
+helmetTitle.Parent = helmetSection
+
+local helmetSwatch = Instance.new("Frame")
+helmetSwatch.Size = UDim2.new(0, 100, 0, 20)
+helmetSwatch.Position = UDim2.new(1, -108, 0, 4)
+helmetSwatch.BackgroundColor3 = Config.HelmetColor.Color
+helmetSwatch.BorderSizePixel = 0
+helmetSwatch.Parent = helmetSection
+local hswc = Instance.new("UICorner")
+hswc.CornerRadius = UDim.new(0, 4)
+hswc.Parent = helmetSwatch
+
+local helmetSliders = {
+    R = math.floor(Config.HelmetColor.Color.R * 255),
+    G = math.floor(Config.HelmetColor.Color.G * 255),
+    B = math.floor(Config.HelmetColor.Color.B * 255),
+}
+
+local function updateHelmetColor()
+    local c = Color3.fromRGB(helmetSliders.R, helmetSliders.G, helmetSliders.B)
+    Config.HelmetColor.Color = c
+    helmetSwatch.BackgroundColor3 = c
+end
+
+makeSlider(helmetSection, "R", "R", 30, helmetSliders, updateHelmetColor)
+makeSlider(helmetSection, "G", "G", 50, helmetSliders, updateHelmetColor)
+makeSlider(helmetSection, "B", "B", 70, helmetSliders, updateHelmetColor)
+
+local helmetPresets = {
+    {name = "Red",  color = Color3.fromRGB(200, 30, 30)},
+    {name = "Blue", color = Color3.fromRGB(30, 60, 200)},
+    {name = "Gold", color = Color3.fromRGB(212, 175, 55)},
+    {name = "Wht",  color = Color3.fromRGB(240, 240, 240)},
+    {name = "Blk",  color = Color3.fromRGB(0, 0, 0)},
+}
+
+for i, p in ipairs(helmetPresets) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.18, -3, 0, 22)
+    btn.Position = UDim2.new(0.02 + (i - 1) * 0.194, 0, 0, 94)
+    btn.BackgroundColor3 = p.color
+    btn.BorderSizePixel = 0
+    btn.Text = p.name
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 10
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextStrokeTransparency = 0.5
+    btn.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    btn.Parent = helmetSection
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 4)
+    bc.Parent = btn
+    btn.MouseButton1Click:Connect(function()
+        Config.HelmetColor.Color = p.color
+        helmetSliders.R = math.floor(p.color.R * 255)
+        helmetSliders.G = math.floor(p.color.G * 255)
+        helmetSliders.B = math.floor(p.color.B * 255)
+        helmetSwatch.BackgroundColor3 = p.color
+    end)
+end
+
+local applyHelmetBtn = Instance.new("TextButton")
+applyHelmetBtn.Size = UDim2.new(1, -16, 0, 24)
+applyHelmetBtn.Position = UDim2.new(0, 8, 0, 120)
+applyHelmetBtn.BackgroundColor3 = Color3.fromRGB(50, 120, 180)
+applyHelmetBtn.BorderSizePixel = 0
+applyHelmetBtn.Text = "Apply Helmet Color"
+applyHelmetBtn.Font = Enum.Font.GothamBold
+applyHelmetBtn.TextSize = 12
+applyHelmetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+applyHelmetBtn.Parent = helmetSection
+local ahbc = Instance.new("UICorner")
+ahbc.CornerRadius = UDim.new(0, 6)
+ahbc.Parent = applyHelmetBtn
+
+applyHelmetBtn.MouseButton1Click:Connect(function()
+    Config.HelmetColor.Enabled = true
+    applyMode(mode)
+    applyHelmetBtn.Text = "Applied!"
+    task.wait(0.6)
+    applyHelmetBtn.Text = "Apply Helmet Color"
+end)
+
+-- Logo IDs
+local logoSection = Instance.new("Frame")
+logoSection.Size = UDim2.new(1, -10, 0, 92)
+logoSection.Position = UDim2.new(0, 5, 0, 160)
+logoSection.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+logoSection.BorderSizePixel = 0
+logoSection.Parent = helmetTab
+local lsc = Instance.new("UICorner")
+lsc.CornerRadius = UDim.new(0, 6)
+lsc.Parent = logoSection
+
+local logoTitle = Instance.new("TextLabel")
+logoTitle.Size = UDim2.new(1, -10, 0, 18)
+logoTitle.Position = UDim2.new(0, 8, 0, 4)
+logoTitle.BackgroundTransparency = 1
+logoTitle.Text = "Helmet Logo Asset IDs"
+logoTitle.Font = Enum.Font.GothamBold
+logoTitle.TextSize = 12
+logoTitle.TextColor3 = Color3.fromRGB(200, 200, 220)
+logoTitle.TextXAlignment = Enum.TextXAlignment.Left
+logoTitle.Parent = logoSection
+
+local leftLbl = Instance.new("TextLabel")
+leftLbl.Size = UDim2.new(0, 55, 0, 22)
+leftLbl.Position = UDim2.new(0, 8, 0, 26)
+leftLbl.BackgroundTransparency = 1
+leftLbl.Text = "Left ID:"
+leftLbl.Font = Enum.Font.Gotham
+leftLbl.TextSize = 11
+leftLbl.TextColor3 = Color3.fromRGB(180, 180, 200)
+leftLbl.TextXAlignment = Enum.TextXAlignment.Left
+leftLbl.Parent = logoSection
+
+local leftBox = Instance.new("TextBox")
+leftBox.Size = UDim2.new(1, -75, 0, 24)
+leftBox.Position = UDim2.new(0, 65, 0, 24)
+leftBox.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+leftBox.BorderSizePixel = 0
+leftBox.Text = LEFT_ID_DEFAULT
+leftBox.Font = Enum.Font.Code
+leftBox.TextSize = 11
+leftBox.TextColor3 = Color3.fromRGB(220, 220, 220)
+leftBox.TextXAlignment = Enum.TextXAlignment.Left
+leftBox.ClearTextOnFocus = false
+leftBox.Parent = logoSection
+local lbc = Instance.new("UICorner")
+lbc.CornerRadius = UDim.new(0, 4)
+lbc.Parent = leftBox
+
+local rightLbl = Instance.new("TextLabel")
+rightLbl.Size = UDim2.new(0, 55, 0, 22)
+rightLbl.Position = UDim2.new(0, 8, 0, 54)
+rightLbl.BackgroundTransparency = 1
+rightLbl.Text = "Right ID:"
+rightLbl.Font = Enum.Font.Gotham
+rightLbl.TextSize = 11
+rightLbl.TextColor3 = Color3.fromRGB(180, 180, 200)
+rightLbl.TextXAlignment = Enum.TextXAlignment.Left
+rightLbl.Parent = logoSection
+
+local rightBox = Instance.new("TextBox")
+rightBox.Size = UDim2.new(1, -75, 0, 24)
+rightBox.Position = UDim2.new(0, 65, 0, 52)
+rightBox.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+rightBox.BorderSizePixel = 0
+rightBox.Text = RIGHT_ID_DEFAULT
+rightBox.Font = Enum.Font.Code
+rightBox.TextSize = 11
+rightBox.TextColor3 = Color3.fromRGB(220, 220, 220)
+rightBox.TextXAlignment = Enum.TextXAlignment.Left
+rightBox.ClearTextOnFocus = false
+rightBox.Parent = logoSection
+local rbc2 = Instance.new("UICorner")
+rbc2.CornerRadius = UDim.new(0, 4)
+rbc2.Parent = rightBox
+
+leftBox:GetPropertyChangedSignal("Text"):Connect(function()
+    currentLeftId = leftBox.Text
+end)
+rightBox:GetPropertyChangedSignal("Text"):Connect(function()
+    currentRightId = rightBox.Text
+end)
+
+local applyLogosBtn = Instance.new("TextButton")
+applyLogosBtn.Size = UDim2.new(1, -10, 0, 34)
+applyLogosBtn.Position = UDim2.new(0, 5, 0, 260)
+applyLogosBtn.BackgroundColor3 = Color3.fromRGB(60, 100, 180)
+applyLogosBtn.BorderSizePixel = 0
+applyLogosBtn.Text = "Apply Logos"
+applyLogosBtn.Font = Enum.Font.GothamBold
+applyLogosBtn.TextSize = 13
+applyLogosBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+applyLogosBtn.Parent = helmetTab
+local alc = Instance.new("UICorner")
+alc.CornerRadius = UDim.new(0, 8)
+alc.Parent = applyLogosBtn
+
+applyLogosBtn.MouseButton1Click:Connect(function()
+    for _, char in ipairs(getTargets(mode)) do
+        pcall(applyLogosTo, char)
+    end
+    applyLogosBtn.Text = "Applied!"
+    task.wait(0.8)
+    applyLogosBtn.Text = "Apply Logos"
+end)
+
+-- ============================================================
+-- COLLAR TAB CONTENT
+-- ============================================================
+local collarSelectedTarget = localPlayer
+local collarSelectedLabel = nil
+
+local PlayerBtn = Instance.new("TextButton")
+PlayerBtn.Size = UDim2.new(1, -10, 0, 30)
+PlayerBtn.Position = UDim2.new(0, 5, 0, 0)
+PlayerBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+PlayerBtn.BorderSizePixel = 0
+PlayerBtn.Text = "Target: " .. localPlayer.Name .. " (click to change)"
+PlayerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+PlayerBtn.TextScaled = true
+PlayerBtn.Font = Enum.Font.GothamBold
+PlayerBtn.Parent = collarTab
+
+local CollarPlayerList = Instance.new("ScrollingFrame")
+CollarPlayerList.Size = UDim2.new(1, -10, 0, 0)
+CollarPlayerList.Position = UDim2.new(0, 5, 0, 34)
+CollarPlayerList.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+CollarPlayerList.BorderSizePixel = 0
+CollarPlayerList.Visible = false
+CollarPlayerList.ZIndex = 10
+CollarPlayerList.CanvasSize = UDim2.new(0, 0, 0, 0)
+CollarPlayerList.ScrollBarThickness = 6
+CollarPlayerList.Parent = collarTab
+
+local CPLayout = Instance.new("UIListLayout")
+CPLayout.Padding = UDim.new(0, 2)
+CPLayout.SortOrder = Enum.SortOrder.LayoutOrder
+CPLayout.Parent = CollarPlayerList
+
+local function refreshCollarPlayerList()
+    for _, c in pairs(CollarPlayerList:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    local count = 0
+    for _, plr in pairs(Players:GetPlayers()) do
+        count = count + 1
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 26)
+        btn.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+        btn.BorderSizePixel = 0
+        btn.Text = plr.Name
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextSize = 13
+        btn.Font = Enum.Font.Gotham
+        btn.Parent = CollarPlayerList
+        btn.MouseButton1Click:Connect(function()
+            collarSelectedTarget = plr
+            PlayerBtn.Text = "Target: " .. plr.Name .. " (click to change)"
+            CollarPlayerList.Visible = false
+            CollarPlayerList.Size = UDim2.new(1, -10, 0, 0)
+        end)
+    end
+    CollarPlayerList.CanvasSize = UDim2.new(0, 0, 0, count * 28 + 4)
+end
+
+PlayerBtn.MouseButton1Click:Connect(function()
+    if CollarPlayerList.Visible then
+        CollarPlayerList.Visible = false
+        CollarPlayerList.Size = UDim2.new(1, -10, 0, 0)
+    else
+        refreshCollarPlayerList()
+        CollarPlayerList.Visible = true
+        CollarPlayerList.Size = UDim2.new(1, -10, 0, 130)
+    end
+end)
+
+local collarScroll = Instance.new("ScrollingFrame")
+collarScroll.Size = UDim2.new(1, 0, 1, -240)
+collarScroll.Position = UDim2.new(0, 0, 0, 40)
+collarScroll.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+collarScroll.BorderSizePixel = 0
+collarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+collarScroll.ScrollBarThickness = 8
+collarScroll.Parent = collarTab
+
+local collarLayout = Instance.new("UIListLayout")
+collarLayout.Padding = UDim.new(0, 3)
+collarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+collarLayout.Parent = collarScroll
+
+local CollarInput = Instance.new("TextBox")
+CollarInput.Size = UDim2.new(1, -10, 0, 30)
+CollarInput.Position = UDim2.new(0, 5, 1, -190)
+CollarInput.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+CollarInput.BorderSizePixel = 0
+CollarInput.Text = "New Name"
+CollarInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+CollarInput.TextScaled = true
+CollarInput.Font = Enum.Font.Gotham
+CollarInput.Parent = collarTab
+
+local CollarScanBtn = Instance.new("TextButton")
+CollarScanBtn.Size = UDim2.new(1, -10, 0, 30)
+CollarScanBtn.Position = UDim2.new(0, 5, 1, -156)
+CollarScanBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+CollarScanBtn.BorderSizePixel = 0
+CollarScanBtn.Text = "Scan Target Character"
+CollarScanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CollarScanBtn.TextScaled = true
+CollarScanBtn.Font = Enum.Font.GothamBold
+CollarScanBtn.Parent = collarTab
+
+local ApplySelfBtn = Instance.new("TextButton")
+ApplySelfBtn.Size = UDim2.new(0.32, -6, 0, 30)
+ApplySelfBtn.Position = UDim2.new(0, 5, 1, -120)
+ApplySelfBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 0)
+ApplySelfBtn.BorderSizePixel = 0
+ApplySelfBtn.Text = "Apply Self"
+ApplySelfBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ApplySelfBtn.TextScaled = true
+ApplySelfBtn.Font = Enum.Font.GothamBold
+ApplySelfBtn.Parent = collarTab
+
+local ApplyTeamBtn = Instance.new("TextButton")
+ApplyTeamBtn.Size = UDim2.new(0.32, -6, 0, 30)
+ApplyTeamBtn.Position = UDim2.new(0.34, 0, 1, -120)
+ApplyTeamBtn.BackgroundColor3 = Color3.fromRGB(200, 130, 0)
+ApplyTeamBtn.BorderSizePixel = 0
+ApplyTeamBtn.Text = "Whole Team"
+ApplyTeamBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ApplyTeamBtn.TextScaled = true
+ApplyTeamBtn.Font = Enum.Font.GothamBold
+ApplyTeamBtn.Parent = collarTab
+
+local ApplyEnemyBtn = Instance.new("TextButton")
+ApplyEnemyBtn.Size = UDim2.new(0.32, -6, 0, 30)
+ApplyEnemyBtn.Position = UDim2.new(0.68, 0, 1, -120)
+ApplyEnemyBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+ApplyEnemyBtn.BorderSizePixel = 0
+ApplyEnemyBtn.Text = "Enemy Team"
+ApplyEnemyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ApplyEnemyBtn.TextScaled = true
+ApplyEnemyBtn.Font = Enum.Font.GothamBold
+ApplyEnemyBtn.Parent = collarTab
+
+local CollarStatus = Instance.new("TextLabel")
+CollarStatus.Size = UDim2.new(1, -10, 0, 26)
+CollarStatus.Position = UDim2.new(0, 5, 1, -84)
+CollarStatus.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+CollarStatus.BorderSizePixel = 0
+CollarStatus.Text = "Pick a label first"
+CollarStatus.TextColor3 = Color3.fromRGB(200, 200, 200)
+CollarStatus.TextScaled = true
+CollarStatus.Font = Enum.Font.Gotham
+CollarStatus.Parent = collarTab
+
+local function applyCollarToCharacter(character)
+    if not character or not collarSelectedLabel then return 0 end
+    local hits = 0
+    for _, obj in pairs(character:GetDescendants()) do
+        if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Name == collarSelectedLabel then
+            obj.Text = CollarInput.Text
+            hits = hits + 1
+        end
+    end
+    return hits
+end
+
+local function collarScan()
+    for _, c in pairs(collarScroll:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    collarSelectedLabel = nil
+    local character = collarSelectedTarget.Character
+    if not character then return end
+    local count = 0
+    for _, obj in pairs(character:GetDescendants()) do
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            count = count + 1
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -8, 0, 26)
+            btn.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+            btn.BorderSizePixel = 0
+            btn.Text = obj.ClassName .. " | Name: " .. obj.Name .. " | Text: " .. tostring(obj.Text)
+            btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            btn.TextSize = 12
+            btn.TextXAlignment = Enum.TextXAlignment.Left
+            btn.Font = Enum.Font.Code
+            btn.Parent = collarScroll
+            btn.MouseButton1Click:Connect(function()
+                collarSelectedLabel = obj.Name
+                for _, other in pairs(collarScroll:GetChildren()) do
+                    if other:IsA("TextButton") then
+                        other.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+                    end
+                end
+                btn.BackgroundColor3 = Color3.fromRGB(0, 120, 200)
+                CollarStatus.Text = "Selected label: " .. obj.Name
+            end)
+        end
+    end
+    collarScroll.CanvasSize = UDim2.new(0, 0, 0, count * 29 + 5)
+end
+
+CollarScanBtn.MouseButton1Click:Connect(collarScan)
+
+ApplySelfBtn.MouseButton1Click:Connect(function()
+    if not collarSelectedLabel then CollarStatus.Text = "Pick a label first" return end
+    local hits = applyCollarToCharacter(collarSelectedTarget.Character)
+    CollarStatus.Text = "Applied self/selected: " .. hits .. " label(s)"
+end)
+
+ApplyTeamBtn.MouseButton1Click:Connect(function()
+    if not collarSelectedLabel then CollarStatus.Text = "Pick a label first" return end
+    local total = 0
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr.Team and localPlayer.Team and plr.Team == localPlayer.Team then
+            total = total + applyCollarToCharacter(plr.Character)
+        end
+    end
+    CollarStatus.Text = "Team applied: " .. total .. " label(s)"
+end)
+
+ApplyEnemyBtn.MouseButton1Click:Connect(function()
+    if not collarSelectedLabel then CollarStatus.Text = "Pick a label first" return end
+    local total = 0
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr.Team and localPlayer.Team and plr.Team ~= localPlayer.Team then
+            total = total + applyCollarToCharacter(plr.Character)
+        end
+    end
+    CollarStatus.Text = "Enemy applied: " .. total .. " label(s)"
+end)
+
+Players.PlayerAdded:Connect(refreshCollarPlayerList)
+Players.PlayerRemoving:Connect(refreshCollarPlayerList)
+
+-- ============================================================
+-- MOUTHPIECE TAB CONTENT
+-- ============================================================
+local mouthCoverageLabel = Instance.new("TextLabel")
+mouthCoverageLabel.Size = UDim2.new(1, -20, 0, 18)
+mouthCoverageLabel.Position = UDim2.new(0, 10, 0, 0)
+mouthCoverageLabel.BackgroundTransparency = 1
+mouthCoverageLabel.Text = "Coverage: " .. math.floor(Config.Mouthpiece.CoveragePercent * 100) .. "%"
+mouthCoverageLabel.TextColor3 = Color3.fromRGB(200, 200, 220)
+mouthCoverageLabel.Font = Enum.Font.GothamBold
+mouthCoverageLabel.TextSize = 12
+mouthCoverageLabel.TextXAlignment = Enum.TextXAlignment.Left
+mouthCoverageLabel.Parent = mouthTab
+
+local mouthCoverageBar = Instance.new("Frame")
+mouthCoverageBar.Size = UDim2.new(1, -20, 0, 22)
+mouthCoverageBar.Position = UDim2.new(0, 10, 0, 22)
+mouthCoverageBar.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+mouthCoverageBar.BorderSizePixel = 0
+mouthCoverageBar.Parent = mouthTab
+local mcbc = Instance.new("UICorner")
+mcbc.CornerRadius = UDim.new(0, 8)
+mcbc.Parent = mouthCoverageBar
+
+local mouthCoverageFill = Instance.new("Frame")
+mouthCoverageFill.Size = UDim2.new(Config.Mouthpiece.CoveragePercent, 0, 1, 0)
+mouthCoverageFill.BackgroundColor3 = Color3.fromRGB(80, 140, 220)
+mouthCoverageFill.BorderSizePixel = 0
+mouthCoverageFill.Parent = mouthCoverageBar
+local mcfc = Instance.new("UICorner")
+mcfc.CornerRadius = UDim.new(0, 8)
+mcfc.Parent = mouthCoverageFill
+
+local draggingMouthCoverage = false
+mouthCoverageBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingMouthCoverage = true
+        local pct = math.clamp((input.Position.X - mouthCoverageBar.AbsolutePosition.X) / mouthCoverageBar.AbsoluteSize.X, 0, 1)
+        Config.Mouthpiece.CoveragePercent = pct
+        mouthCoverageFill.Size = UDim2.new(pct, 0, 1, 0)
+        mouthCoverageLabel.Text = "Coverage: " .. math.floor(pct * 100) .. "%"
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if draggingMouthCoverage and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local mp = UserInputService:GetMouseLocation()
+        local pct = math.clamp((mp.X - mouthCoverageBar.AbsolutePosition.X) / mouthCoverageBar.AbsoluteSize.X, 0, 1)
+        Config.Mouthpiece.CoveragePercent = pct
+        mouthCoverageFill.Size = UDim2.new(pct, 0, 1, 0)
+        mouthCoverageLabel.Text = "Coverage: " .. math.floor(pct * 100) .. "%"
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingMouthCoverage = false
+    end
+end)
+
+-- Team color swatches
+local mouthTeamLabel = Instance.new("TextLabel")
+mouthTeamLabel.Size = UDim2.new(1, -20, 0, 18)
+mouthTeamLabel.Position = UDim2.new(0, 10, 0, 52)
+mouthTeamLabel.BackgroundTransparency = 1
+mouthTeamLabel.Text = "Your team color:"
+mouthTeamLabel.TextColor3 = Color3.fromRGB(140, 220, 140)
+mouthTeamLabel.Font = Enum.Font.GothamBold
+mouthTeamLabel.TextSize = 12
+mouthTeamLabel.TextXAlignment = Enum.TextXAlignment.Left
+mouthTeamLabel.Parent = mouthTab
+
+local mouthTeamGrid = Instance.new("Frame")
+mouthTeamGrid.Size = UDim2.new(1, -20, 0, 40)
+mouthTeamGrid.Position = UDim2.new(0, 10, 0, 72)
+mouthTeamGrid.BackgroundTransparency = 1
+mouthTeamGrid.Parent = mouthTab
+local mtgLayout = Instance.new("UIListLayout")
+mtgLayout.FillDirection = Enum.FillDirection.Horizontal
+mtgLayout.Padding = UDim.new(0, 4)
+mtgLayout.Parent = mouthTeamGrid
+
+local mouthEnemyLabel = Instance.new("TextLabel")
+mouthEnemyLabel.Size = UDim2.new(1, -20, 0, 18)
+mouthEnemyLabel.Position = UDim2.new(0, 10, 0, 118)
+mouthEnemyLabel.BackgroundTransparency = 1
+mouthEnemyLabel.Text = "Enemy team color:"
+mouthEnemyLabel.TextColor3 = Color3.fromRGB(255, 150, 150)
+mouthEnemyLabel.Font = Enum.Font.GothamBold
+mouthEnemyLabel.TextSize = 12
+mouthEnemyLabel.TextXAlignment = Enum.TextXAlignment.Left
+mouthEnemyLabel.Parent = mouthTab
+
+local mouthEnemyGrid = Instance.new("Frame")
+mouthEnemyGrid.Size = UDim2.new(1, -20, 0, 40)
+mouthEnemyGrid.Position = UDim2.new(0, 10, 0, 138)
+mouthEnemyGrid.BackgroundTransparency = 1
+mouthEnemyGrid.Parent = mouthTab
+local megLayout = Instance.new("UIListLayout")
+megLayout.FillDirection = Enum.FillDirection.Horizontal
+megLayout.Padding = UDim.new(0, 4)
+megLayout.Parent = mouthEnemyGrid
+
+local teamMouthSwatches = {}
+local enemyMouthSwatches = {}
+
+local function makeMouthSwatch(preset, parentFrame, isTeam)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 60, 0, 34)
+    b.BackgroundColor3 = preset.color
+    b.BorderSizePixel = 0
+    b.Text = preset.name
+    b.TextColor3 = (preset.name == "Black") and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(0, 0, 0)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 10
+    b.AutoButtonColor = false
+    b.Parent = parentFrame
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = b
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Thickness = 0
+    stroke.Parent = b
+    b.MouseButton1Click:Connect(function()
+        if isTeam then
+            teamColorChoice = preset.name
+            teamRandom = false
+            for _, s in ipairs(teamMouthSwatches) do s.stroke.Thickness = 0 end
+            stroke.Thickness = 3
+            stroke.Color = Color3.fromRGB(0, 255, 100)
+        else
+            enemyColorChoice = preset.name
+            enemyRandom = false
+            for _, s in ipairs(enemyMouthSwatches) do s.stroke.Thickness = 0 end
+            stroke.Thickness = 3
+            stroke.Color = Color3.fromRGB(255, 80, 80)
+        end
+        refreshMouthpieceColors(false)
+    end)
+    return {button = b, stroke = stroke, preset = preset}
+end
+
+for _, preset in ipairs(COLOR_PALETTE) do
+    local s = makeMouthSwatch(preset, mouthTeamGrid, true)
+    table.insert(teamMouthSwatches, s)
+    if preset.name == teamColorChoice then
+        s.stroke.Thickness = 3
+        s.stroke.Color = Color3.fromRGB(0, 255, 100)
+    end
+end
+for _, preset in ipairs(COLOR_PALETTE) do
+    local s = makeMouthSwatch(preset, mouthEnemyGrid, false)
+    table.insert(enemyMouthSwatches, s)
+    if preset.name == enemyColorChoice then
+        s.stroke.Thickness = 3
+        s.stroke.Color = Color3.fromRGB(255, 80, 80)
+    end
+end
+
+local mouthApplyBtn = Instance.new("TextButton")
+mouthApplyBtn.Size = UDim2.new(0.48, -6, 0, 36)
+mouthApplyBtn.Position = UDim2.new(0, 10, 0, 186)
+mouthApplyBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 80)
+mouthApplyBtn.BorderSizePixel = 0
+mouthApplyBtn.Text = "✅  Apply to everyone"
+mouthApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mouthApplyBtn.Font = Enum.Font.GothamBold
+mouthApplyBtn.TextSize = 12
+mouthApplyBtn.Parent = mouthTab
+local mabc = Instance.new("UICorner")
+mabc.CornerRadius = UDim.new(0, 8)
+mabc.Parent = mouthApplyBtn
+mouthApplyBtn.MouseButton1Click:Connect(function()
+    applyMouthpiecesToEveryone()
+    mouthApplyBtn.Text = "✅ Applied!"
+    task.wait(1)
+    mouthApplyBtn.Text = "✅  Apply to everyone"
+end)
+
+local mouthRemoveBtn = Instance.new("TextButton")
+mouthRemoveBtn.Size = UDim2.new(0.48, -6, 0, 36)
+mouthRemoveBtn.Position = UDim2.new(0.52, 0, 0, 186)
+mouthRemoveBtn.BackgroundColor3 = Color3.fromRGB(150, 60, 60)
+mouthRemoveBtn.BorderSizePixel = 0
+mouthRemoveBtn.Text = "❌  Remove all"
+mouthRemoveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mouthRemoveBtn.Font = Enum.Font.GothamBold
+mouthRemoveBtn.TextSize = 12
+mouthRemoveBtn.Parent = mouthTab
+local mrc = Instance.new("UICorner")
+mrc.CornerRadius = UDim.new(0, 8)
+mrc.Parent = mouthRemoveBtn
+mouthRemoveBtn.MouseButton1Click:Connect(function()
+    removeMouthpiecesFromEveryone()
+    mouthRemoveBtn.Text = "❌ Removed!"
+    task.wait(1)
+    mouthRemoveBtn.Text = "❌  Remove all"
+end)
+
+local mouthRandomTeamBtn = Instance.new("TextButton")
+mouthRandomTeamBtn.Size = UDim2.new(0.48, -6, 0, 30)
+mouthRandomTeamBtn.Position = UDim2.new(0, 10, 0, 230)
+mouthRandomTeamBtn.BackgroundColor3 = Color3.fromRGB(50, 100, 180)
+mouthRandomTeamBtn.BorderSizePixel = 0
+mouthRandomTeamBtn.Text = "🎲 Randomize my team"
+mouthRandomTeamBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mouthRandomTeamBtn.Font = Enum.Font.GothamBold
+mouthRandomTeamBtn.TextSize = 12
+mouthRandomTeamBtn.Parent = mouthTab
+local mrtc = Instance.new("UICorner")
+mrtc.CornerRadius = UDim.new(0, 8)
+mrtc.Parent = mouthRandomTeamBtn
+mouthRandomTeamBtn.MouseButton1Click:Connect(function()
+    teamRandom = not teamRandom
+    mouthRandomTeamBtn.Text = teamRandom and "🎲 My team: RANDOM ✅" or "🎲 Randomize my team"
+    mouthRandomTeamBtn.BackgroundColor3 = teamRandom and Color3.fromRGB(50, 180, 80) or Color3.fromRGB(50, 100, 180)
+    for _, s in ipairs(teamMouthSwatches) do s.stroke.Thickness = 0 end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Team == localPlayer.Team then playerRandomColor[p] = nil end
+    end
+    refreshMouthpieceColors(true)
+end)
+
+local mouthRandomEnemyBtn = Instance.new("TextButton")
+mouthRandomEnemyBtn.Size = UDim2.new(0.48, -6, 0, 30)
+mouthRandomEnemyBtn.Position = UDim2.new(0.52, 0, 0, 230)
+mouthRandomEnemyBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+mouthRandomEnemyBtn.BorderSizePixel = 0
+mouthRandomEnemyBtn.Text = "🎲 Randomize enemy"
+mouthRandomEnemyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mouthRandomEnemyBtn.Font = Enum.Font.GothamBold
+mouthRandomEnemyBtn.TextSize = 12
+mouthRandomEnemyBtn.Parent = mouthTab
+local mrec = Instance.new("UICorner")
+mrec.CornerRadius = UDim.new(0, 8)
+mrec.Parent = mouthRandomEnemyBtn
+mouthRandomEnemyBtn.MouseButton1Click:Connect(function()
+    enemyRandom = not enemyRandom
+    mouthRandomEnemyBtn.Text = enemyRandom and "🎲 Enemy: RANDOM ✅" or "🎲 Randomize enemy"
+    mouthRandomEnemyBtn.BackgroundColor3 = enemyRandom and Color3.fromRGB(50, 180, 80) or Color3.fromRGB(180, 60, 60)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Team ~= localPlayer.Team then playerRandomColor[p] = nil end
+    end
+    refreshMouthpieceColors(true)
+end)
+
+local mouthStatus = Instance.new("TextLabel")
+mouthStatus.Size = UDim2.new(1, -20, 0, 24)
+mouthStatus.Position = UDim2.new(0, 10, 0, 272)
+mouthStatus.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+mouthStatus.BorderSizePixel = 0
+mouthStatus.Text = "Press Apply to add mouthpieces"
+mouthStatus.TextColor3 = Color3.fromRGB(200, 200, 200)
+mouthStatus.Font = Enum.Font.Gotham
+mouthStatus.TextSize = 12
+mouthStatus.Parent = mouthTab
+
+-- ============================================================
+-- SHOW DEFAULT TAB
+-- ============================================================
+showTab("uniform")
+
+-- ============================================================
+-- RIGHT SHIFT TOGGLE
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        if frame.Visible then
+            frame.Visible = false
+            reopenBtn.Visible = true
+        else
+            frame.Visible = true
+            reopenBtn.Visible = false
+        end
+    end
+end)
+
+-- Q toggles mouthpieces on/off
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Config.Mouthpiece.ToggleKey then
+        if next(activeMouthpieces) then
+            removeMouthpiecesFromEveryone()
+            if mouthStatus then mouthStatus.Text = "Mouthpieces OFF" end
+        else
+            applyMouthpiecesToEveryone()
+            if mouthStatus then mouthStatus.Text = "Mouthpieces ON" end
+        end
+    end
+end)
+
+print("[StadiumHub] Loaded. Right Shift = toggle panel. Q = toggle mouthpieces.")
+
+-- ============================================================
+-- AUTO MAINTAIN
+-- ============================================================
+task.spawn(function()
+    while true do
+        task.wait(1.5)
+        if Config.Uniform.Enabled then
+            applyMode("team")
+        end
+        if Config.EnemyUniform.Enabled then
+            applyMode("enemy")
+        end
+    end
+end)
+
+-- ============================================================
+-- RESPAWN HANDLER
+-- ============================================================
+localPlayer.CharacterAdded:Connect(function(char)
+    task.wait(1.5)
+    pcall(applyLogosTo, char)
+end)
