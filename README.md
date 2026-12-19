@@ -48,4 +48,5 @@ This script creates a broadcast-style analytics overlay for player stats in-game
 - Some scripts might not work due to the original creator of the asset id links being taken down
 - Need suport join the discord https://discord.gg/HqKrG9zXd
 - Will be updated whenever i have time
+- works on any roblox lua executor
 - USE AT YOUR OWN USE! 
