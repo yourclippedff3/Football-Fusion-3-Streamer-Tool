@@ -1,0 +1,102 @@
+-- Roblox stadium
+local selectedAssetId = "5727354387"
+
+
+
+
+-- 1. Position
+local offsetX, offsetY, offsetZ = 38, 240, -10
+
+
+
+
+-- 2. Turns (Spinning the model like a wheel on its axis)
+local turnX = 0   -- Spin around X
+local turnY = 90  -- Spin around Y (Standard turn)
+local turnZ = 0   -- Spin around Z
+
+
+
+
+-- 3. Tilts (Leaning the model)
+local tiltX = -10 -- Forward/Backward lean
+local tiltY = 0   -- Side-to-side rotation lean
+local tiltZ = 0   -- Side-to-side lean (Roll)
+
+
+
+
+-- Combine position into a Vector3
+local stadiumPosition = Vector3.new(offsetX, offsetY, offsetZ)
+
+
+
+
+-- Function to replace model named "Stadium" and reposition it
+local function replaceStadiumWithAsset()
+    local workspace = game:GetService("Workspace")
+
+
+
+
+    -- Find and remove the old Stadium
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+
+
+
+    -- Load and place the new asset
+    local success, modelContainer = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)
+    end)
+
+
+
+
+    if success and modelContainer[1] then
+        local newStadium = modelContainer[1]
+        newStadium.Name = "Stadium"
+        newStadium.Parent = workspace
+if newStadium:IsA("Model") then
+            -- Start with the position
+            local finalCF = CFrame.new(stadiumPosition)
+
+
+
+
+            -- Apply the Turns (Pure axial rotation)
+            finalCF = finalCF * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), math.rad(turnX))
+            finalCF = finalCF * CFrame.fromAxisAngle(Vector3.new(0, 1, 0), math.rad(turnY))
+            finalCF = finalCF * CFrame.fromAxisAngle(Vector3.new(0, 0, 1), math.rad(turnZ))
+
+
+
+
+            -- Apply the Tilts (The leaning effect)
+            finalCF = finalCF * CFrame.Angles(math.rad(tiltX), math.rad(tiltY), math.rad(tiltZ))
+
+
+
+
+            newStadium:PivotTo(finalCF)
+
+
+
+
+            print("Stadium placed with Turns and Tilts applied.")
+        else
+            warn("The asset loaded is not a Model.")
+        end
+    else
+        warn("Failed to load asset ID: " .. selectedAssetId)
+    end
+end
+
+
+
+
+replaceStadiumWithAsset()
