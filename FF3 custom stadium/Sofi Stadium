@@ -1,0 +1,74 @@
+-- Sofi Stadium
+local selectedAssetId = "125283445654893"
+
+
+
+
+-- Use the format from your image
+local offsetX, offsetY, offsetZ = -54, 130, 335
+local rotationAngle = 90
+
+
+
+
+-- Combine those variables into a Vector3 for the position
+local stadiumPosition = Vector3.new(offsetX, offsetY, offsetZ)
+
+
+
+
+-- Function to replace model named "Stadium" and reposition it
+local function replaceStadiumWithAsset()
+    local workspace = game:GetService("Workspace")
+
+
+
+
+    -- 1. Find and remove the old Stadium
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+            print("Old Stadium removed.")
+        end
+    end
+
+
+
+
+    -- 2. Load and place the new asset
+    local success, modelContainer = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)
+    end)
+
+
+
+
+    if success and modelContainer[1] then
+        local newStadium = modelContainer[1]
+        newStadium.Name = "Stadium"
+        newStadium.Parent = workspace
+
+
+
+
+        -- 3. Move and Rotate the stadium
+        if newStadium:IsA("Model") then
+            local newCFrame = CFrame.new(stadiumPosition) * CFrame.Angles(0, math.rad(rotationAngle), 0)
+            newStadium:PivotTo(newCFrame)
+
+
+
+
+            print("Stadium placed at:", tostring(stadiumPosition), "with rotation:", rotationAngle)
+        else
+            warn("The asset loaded is not a Model.")
+        end
+    else
+        warn("Failed to load asset ID: " .. selectedAssetId)
+    end
+end
+
+
+
+
+replaceStadiumWithAsset()
