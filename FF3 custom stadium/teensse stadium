@@ -1,0 +1,112 @@
+-- Tennse stadium
+-- Loads the Stadium from asset ID, applies saved coords, and prints current coords.
+
+-- ============================================================
+-- SAVED COORDINATES (paste new values here after reading)
+-- ============================================================
+local savedPosition = Vector3.new(3.000, 123.000, 37.000)
+local savedRotation = Vector3.new(-0.000, -90.000, 0.000)   -- degrees X Y Z
+local savedScale    = Vector3.new(1.000, 1.000, 1.000)
+
+-- Replace these values with your actual asset ID
+local selectedAssetId = "87801188625402"
+local savedPosition = Vector3.new(1.000, 147.000, 13.000)
+local savedRotation = Vector3.new(0.000, -90.000, 0.000)
+local savedScale    = Vector3.new(1.000, 1.000, 1.000)
+
+
+-- ============================================================
+-- SERVICES
+-- ============================================================
+local Workspace = game:GetService("Workspace")
+
+-- ============================================================
+-- REPLACE STADIUM
+-- ============================================================
+local function replaceStadiumWithAsset()
+    for _, descendant in ipairs(Workspace:GetDescendants()) do
+        if descendant:IsA("Model") and descendant.Name == "Stadium" then
+            descendant:Destroy()
+        end
+    end
+
+    local ok, assetModel = pcall(function()
+        return game:GetObjects("rbxassetid://" .. selectedAssetId)[1]
+    end)
+
+    if ok and assetModel then
+        assetModel.Parent = Workspace
+        assetModel.Name = "Stadium"
+
+        if assetModel:IsA("Model") then
+            assetModel:PivotTo(CFrame.new(savedPosition) * CFrame.Angles(
+                math.rad(savedRotation.X),
+                math.rad(savedRotation.Y),
+                math.rad(savedRotation.Z)
+            ))
+            pcall(function() assetModel:ScaleTo(savedScale.X) end)
+        else
+            assetModel.Position = savedPosition
+        end
+
+        print("Stadium loaded. Asset ID:", selectedAssetId)
+        return assetModel
+    else
+        warn("Failed to load asset with ID:", selectedAssetId)
+        return nil
+    end
+end
+
+replaceStadiumWithAsset()
+
+-- ============================================================
+-- READ FUNCTION
+-- ============================================================
+local function getStadium()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj.Name == "Stadium" then
+            return obj
+        end
+    end
+    return nil
+end
+
+local function readStadium()
+    local s = getStadium()
+    if not s then
+        warn("No Stadium found in Workspace.")
+        return
+    end
+
+    local cf = s:GetPivot()
+    local pos = cf.Position
+    local rx, ry, rz = cf:ToEulerAnglesXYZ()
+
+    local rotX = math.deg(rx)
+    local rotY = math.deg(ry)
+    local rotZ = math.deg(rz)
+
+    local scl = 1
+    pcall(function() scl = s:GetScale() end)
+
+    local header = string.format(
+        "-- SAVED COORDINATES\nlocal savedPosition = Vector3.new(%.3f, %.3f, %.3f)\nlocal savedRotation = Vector3.new(%.3f, %.3f, %.3f)\nlocal savedScale    = Vector3.new(%.3f, %.3f, %.3f)\n",
+        pos.X, pos.Y, pos.Z,
+        rotX, rotY, rotZ,
+        scl, scl, scl
+    )
+
+    print("===== STADIUM COORDINATES =====")
+    print(string.format("Position: X=%.3f  Y=%.3f  Z=%.3f", pos.X, pos.Y, pos.Z))
+    print(string.format("Rotation: X=%.3f  Y=%.3f  Z=%.3f", rotX, rotY, rotZ))
+    print(string.format("Scale: %.3f", scl))
+    print("===== HEADER TO PASTE =====")
+    print(header)
+
+    if setclipboard then
+        setclipboard(header)
+        print("(Header copied to clipboard)")
+    end
+end
+
+readStadium()
