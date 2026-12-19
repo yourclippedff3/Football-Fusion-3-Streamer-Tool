@@ -1,0 +1,305 @@
+-- Stadium Broadcast POVs
+-- Press F to enter/exit broadcast mode.
+-- Press 1-9 to jump to a preset broadcast POV around the stadium.
+-- You can still fly freely, or Shift+1-9 to save your own POVs on top of the presets.
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    ToggleKey = Enum.KeyCode.F,
+    MoveSpeed = 150,
+    FastMultiplier = 5,
+    MouseSensitivity = 0.3,
+    ScrollSpeed = 25,
+    MaxSpeed = 5000,
+
+    StadiumNames = {"stadium", "field", "turf", "grass"},
+}
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local active = false
+local cam = Workspace.CurrentCamera
+local keysDown = {}
+local speed = CONFIG.MoveSpeed
+local yaw, pitch = 0, 0
+local mouseDown = false
+local lastMouseX, lastMouseY = 0, 0
+local cameraConn = nil
+local originalCFrame, originalCameraType, originalSubject
+local presetPOVs = {}      -- [1..9] = CFrame, computed when entering
+local customPOVs = {}      -- user saved, overrides preset if set
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function getStadiumBox()
+    -- named field part first
+    local field = nil
+    for _, key in ipairs(CONFIG.StadiumNames) do
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and obj.Name:lower():find(key) then
+                if not field or (obj.Size.X * obj.Size.Z) > (field.Size.X * field.Size.Z) then
+                    field = obj
+                end
+            end
+        end
+    end
+    if field then return field.CFrame, field.Size, field.Position end
+
+    -- biggest model
+    local best, bestSize = nil, 0
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and not obj:FindFirstChildOfClass("Humanoid") then
+            local cf, size = obj:GetBoundingBox()
+            local vol = size.X * size.Y * size.Z
+            if vol > bestSize then bestSize = vol; best = obj end
+        end
+    end
+    if best then
+        local cf, size = best:GetBoundingBox()
+        return cf, size, cf.Position
+    end
+    return nil, nil, Vector3.new()
+end
+
+-- ============================================================
+-- BUILD PRESET POVS
+-- ============================================================
+local function buildPresets()
+    presetPOVs = {}
+    local fieldCF, fieldSize, center = getStadiumBox()
+    if not fieldCF then return end
+
+    -- Which axis is longer? That's the field direction
+    local longAxis = fieldSize.X >= fieldSize.Z and "X" or "Z"
+    local halfX, halfZ = fieldSize.X / 2, fieldSize.Z / 2
+
+    local function makePOV(pos, lookAt)
+        return CFrame.new(pos, lookAt)
+    end
+
+    if longAxis == "X" then
+        -- field runs along X, sidelines are on Z
+        presetPOVs[1] = makePOV(center + Vector3.new(-halfX - 40, 35, 0), center)              -- End zone 1
+        presetPOVs[2] = makePOV(center + Vector3.new(halfX + 40, 35, 0), center)               -- End zone 2
+        presetPOVs[3] = makePOV(center + Vector3.new(0, 30, -halfZ - 50), center)              -- Sideline A
+        presetPOVs[4] = makePOV(center + Vector3.new(0, 30, halfZ + 50), center)               -- Sideline B
+        presetPOVs[5] = makePOV(center + Vector3.new(0, 90, -halfZ - 10), center)              -- Press box
+        presetPOVs[6] = makePOV(center + Vector3.new(0, 700, 0), center)                       -- Top down
+        presetPOVs[7] = makePOV(center + Vector3.new(0, 2500, -halfZ - 100), center)           -- Sky/high
+        presetPOVs[8] = makePOV(center + Vector3.new(-halfX / 2, 15, -halfZ - 20), center)     -- Low 30-yard
+        presetPOVs[9] = makePOV(center + Vector3.new(halfX / 2, 15, halfZ + 20), center)       -- Low opposite
+    else
+        -- field runs along Z, sidelines on X
+        presetPOVs[1] = makePOV(center + Vector3.new(0, 35, -halfZ - 40), center)
+        presetPOVs[2] = makePOV(center + Vector3.new(0, 35, halfZ + 40), center)
+        presetPOVs[3] = makePOV(center + Vector3.new(-halfX - 50, 30, 0), center)
+        presetPOVs[4] = makePOV(center + Vector3.new(halfX + 50, 30, 0), center)
+        presetPOVs[5] = makePOV(center + Vector3.new(-halfX - 10, 90, 0), center)
+        presetPOVs[6] = makePOV(center + Vector3.new(0, 700, 0), center)
+        presetPOVs[7] = makePOV(center + Vector3.new(-halfX - 100, 2500, 0), center)
+        presetPOVs[8] = makePOV(center + Vector3.new(-halfX - 20, 15, -halfZ / 2), center)
+        presetPOVs[9] = makePOV(center + Vector3.new(halfX + 20, 15, halfZ / 2), center)
+    end
+end
+
+-- ============================================================
+-- APPLY POV
+-- ============================================================
+local function applyCFrame(cf)
+    cam.CFrame = cf
+    local rx, ry = cf:ToEulerAnglesYXZ()
+    yaw = math.deg(ry)
+    pitch = math.deg(rx)
+end
+
+local function snapToPOV(n)
+    local cf = customPOVs[n] or presetPOVs[n]
+    if not cf then return end
+    applyCFrame(cf)
+    print("[Broadcast] POV " .. n .. (customPOVs[n] and " (custom)" or " (preset)"))
+end
+
+-- ============================================================
+-- FREECAM
+-- ============================================================
+local function enterBroadcast()
+    if active then return end
+    active = true
+
+    originalCameraType = cam.CameraType
+    originalSubject = cam.CameraSubject
+    originalCFrame = cam.CFrame
+    cam.CameraType = Enum.CameraType.Scriptable
+
+    local rx, ry = cam.CFrame:ToEulerAnglesYXZ()
+    yaw = math.deg(ry)
+    pitch = math.deg(rx)
+
+    -- freeze character
+    local char = LocalPlayer.Character
+    if char then
+        local hum = char:FindFirstChildWhichIsA("Humanoid")
+        if hum then hum.WalkSpeed = 0 end
+    end
+
+    buildPresets()
+
+    if cameraConn then cameraConn:Disconnect() end
+    cameraConn = RunService.RenderStepped:Connect(function(dt)
+        if not active then return end
+
+        local moveVec = Vector3.new()
+        if keysDown[Enum.KeyCode.W] then moveVec = moveVec + Vector3.new(0, 0, -1) end
+        if keysDown[Enum.KeyCode.S] then moveVec = moveVec + Vector3.new(0, 0, 1) end
+        if keysDown[Enum.KeyCode.A] then moveVec = moveVec + Vector3.new(-1, 0, 0) end
+        if keysDown[Enum.KeyCode.D] then moveVec = moveVec + Vector3.new(1, 0, 0) end
+        if keysDown[Enum.KeyCode.Space] then moveVec = moveVec + Vector3.new(0, 1, 0) end
+        if keysDown[Enum.KeyCode.LeftControl] or keysDown[Enum.KeyCode.RightControl] then
+            moveVec = moveVec + Vector3.new(0, -1, 0)
+        end
+
+        local mult = 1
+        if keysDown[Enum.KeyCode.LeftShift] or keysDown[Enum.KeyCode.RightShift] then
+            mult = CONFIG.FastMultiplier
+        end
+
+        local cf = cam.CFrame
+        if moveVec.Magnitude > 0 then
+            local world = cf:VectorToWorldSpace(moveVec.Unit)
+            cf = CFrame.new(cf.Position + world * speed * mult * dt) * (cf - cf.Position)
+        end
+        cam.CFrame = CFrame.new(cf.Position) * CFrame.Angles(math.rad(pitch), math.rad(yaw), 0)
+    end)
+
+    print("[Broadcast] Press 1-9 for preset POVs, Shift+1-9 to save your own.")
+end
+
+local function exitBroadcast()
+    if not active then return end
+    active = false
+    if cameraConn then cameraConn:Disconnect() cameraConn = nil end
+
+    cam.CameraType = originalCameraType or Enum.CameraType.Custom
+    cam.CameraSubject = originalSubject or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildWhichIsA("Humanoid"))
+    if originalCFrame then cam.CFrame = originalCFrame end
+
+    local char = LocalPlayer.Character
+    if char then
+        local hum = char:FindFirstChildWhichIsA("Humanoid")
+        if hum then hum.WalkSpeed = 16 end
+    end
+end
+
+-- ============================================================
+-- INPUT
+-- ============================================================
+local numberKeys = {
+    [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
+    [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6,
+    [Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8, [Enum.KeyCode.Nine] = 9,
+}
+local shiftHeld = false
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+
+    if input.KeyCode == CONFIG.ToggleKey then
+        if active then exitBroadcast() else enterBroadcast() end
+        return
+    end
+
+    if not active then return end
+
+    if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+        shiftHeld = true
+    end
+
+    if numberKeys[input.KeyCode] then
+        local n = numberKeys[input.KeyCode]
+        if shiftHeld then
+            -- save current view as custom POV n
+            customPOVs[n] = cam.CFrame
+            print("[Broadcast] Saved custom POV " .. n)
+        else
+            snapToPOV(n)
+        end
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        mouseDown = true
+        lastMouseX, lastMouseY = input.Position.X, input.Position.Y
+    end
+    if input.KeyCode then keysDown[input.KeyCode] = true end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then mouseDown = false end
+    if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then shiftHeld = false end
+    if input.KeyCode then keysDown[input.KeyCode] = false end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not active then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement and mouseDown then
+        local dx = input.Position.X - lastMouseX
+        local dy = input.Position.Y - lastMouseY
+        lastMouseX, lastMouseY = input.Position.X, input.Position.Y
+        yaw = yaw - dx * CONFIG.MouseSensitivity
+        pitch = math.clamp(pitch - dy * CONFIG.MouseSensitivity, -89, 89)
+    end
+    if input.UserInputType == Enum.UserInputType.MouseWheel then
+        speed = math.clamp(speed + input.Position.Z * CONFIG.ScrollSpeed, 10, CONFIG.MaxSpeed)
+    end
+end)
+
+-- ============================================================
+-- HINT GUI
+-- ============================================================
+local sg = Instance.new("ScreenGui")
+sg.Name = "BroadcastHint"
+sg.ResetOnSpawn = false
+sg.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(0, 500, 0, 95)
+hint.Position = UDim2.new(0, 15, 0, 15)
+hint.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+hint.BackgroundTransparency = 0.4
+hint.BorderSizePixel = 0
+hint.TextColor3 = Color3.fromRGB(255, 255, 255)
+hint.TextSize = 13
+hint.Font = Enum.Font.Code
+hint.TextXAlignment = Enum.TextXAlignment.Left
+hint.TextYAlignment = Enum.TextYAlignment.Top
+hint.Parent = sg
+
+task.spawn(function()
+    while true do
+        if active then
+            hint.Text = string.format(
+                "BROADCAST | speed: %d\n1 EndZone1  2 EndZone2  3 Sidel.A  4 Sidel.B  5 PressBox\n6 TopDown  7 Sky  8 Low30  9 LowOpp\nShift+1..9 = save custom POV | F exit",
+                math.floor(speed)
+            )
+        else
+            hint.Text = "Press F to enter broadcast mode"
+        end
+        task.wait(0.1)
+    end
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if active then exitBroadcast() end
+end)
+
+print("[BroadcastPOVs] Loaded. Press " .. CONFIG.ToggleKey.Name .. " to enter.")
