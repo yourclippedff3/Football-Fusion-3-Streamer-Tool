@@ -1,0 +1,263 @@
+-- Mouthpiece Loader (v32) — Controlled swing, keeps coordinates
+-- Asset: 109509204324566
+-- Q = toggle on/off
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local InsertService = game:GetService("InsertService")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG — your coordinates
+-- ============================================================
+local CONFIG = {
+    AssetId = 109509204324566,
+
+    -- Where the mouthpiece sits on your facemask
+    Offset = Vector3.new(0.00, -0.80, -0.85),
+    Rotation = Vector3.new(-15, 0, 0),
+    Scale = 1.00,
+
+    -- Swing physics (controlled — only reacts to your movement)
+    MaxSwingAngle = 25,       -- degrees it can tilt from rest position
+    SwingResponsiveness = 35, -- how fast it returns to rest (higher = snappier)
+    SwingTorque = 3000,       -- how much force keeps it oriented
+
+    ToggleKey = Enum.KeyCode.Q,
+    AutoLoad = true,
+}
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local mouthpiece = nil
+local character = nil
+local heartbeatConn = nil
+local lastHeadCF = nil
+local restOrientation = nil
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function findFirstBasePart(root)
+    if root:IsA("BasePart") then return root end
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") then return d end
+    end
+    return nil
+end
+
+local function loadMouthpiecePart()
+    local ok, objs = pcall(function()
+        return game:GetObjects("rbxassetid://" .. CONFIG.AssetId)
+    end)
+    local container
+    if ok and objs and objs[1] then
+        container = objs[1]
+    else
+        local ok2, asset = pcall(function()
+            return InsertService:LoadAsset(CONFIG.AssetId)
+        end)
+        if ok2 and asset then container = asset end
+    end
+    if not container then return nil end
+    local basePart = findFirstBasePart(container)
+    if not basePart then
+        container:Destroy()
+        return nil
+    end
+    local piece = basePart:Clone()
+    for _, d in ipairs(piece:GetDescendants()) do
+        if d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+    end
+    container:Destroy()
+    return piece
+end
+
+local function applyScale(piece, scale)
+    if scale == 1 then return end
+    if piece:IsA("MeshPart") then
+        piece.Size = piece.Size * scale
+    else
+        local mesh = piece:FindFirstChildOfClass("SpecialMesh")
+        if mesh then mesh.Scale = Vector3.new(scale, scale, scale) end
+    end
+end
+
+-- ============================================================
+-- ATTACH — welded, but with subtle swing that only reacts
+--          to the player's movement
+-- ============================================================
+local function attachMouthpiece(char)
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if not head then return end
+
+    -- Cleanup old
+    local old = char:FindFirstChild("Mouthpiece")
+    if old then old:Destroy() end
+
+    local piece = loadMouthpiecePart()
+    if not piece then
+        warn("[Mouthpiece] Asset failed to load")
+        return
+    end
+
+    piece.Name = "Mouthpiece"
+    piece.Anchored = false
+    piece.CanCollide = false
+    piece.CanTouch = false
+    piece.CanQuery = false
+    piece.Massless = false
+    piece.CastShadow = false
+
+    -- Custom physics — light and damped so it doesn't flail
+    piece.CustomPhysicalProperties = PhysicalProperties.new(
+        0.3,     -- density (lower = lighter swing)
+        0.7,     -- friction
+        0.9,     -- elasticity (near 0 = no bounce)
+        1,
+        1
+    )
+
+    applyScale(piece, CONFIG.Scale)
+
+    -- Parent and position
+    piece.Parent = char
+    piece.CFrame = head.CFrame
+        * CFrame.new(CONFIG.Offset)
+        * CFrame.Angles(
+            math.rad(CONFIG.Rotation.X),
+            math.rad(CONFIG.Rotation.Y),
+            math.rad(CONFIG.Rotation.Z)
+        )
+
+    -- ---- Motor6D = strong, rigid attachment (like limbs) ----
+    local motor = Instance.new("Motor6D")
+    motor.Name = "MouthpieceMotor"
+    motor.Part0 = head
+    motor.Part1 = piece
+    motor.C0 = CFrame.new(CONFIG.Offset) * CFrame.Angles(
+        math.rad(CONFIG.Rotation.X),
+        math.rad(CONFIG.Rotation.Y),
+        math.rad(CONFIG.Rotation.Z)
+    )
+    motor.C1 = CFrame.new()
+    motor.Parent = head
+
+    -- ---- Swing simulation: subtle lag based on head velocity ----
+    restOrientation = CFrame.Angles(
+        math.rad(CONFIG.Rotation.X),
+        math.rad(CONFIG.Rotation.Y),
+        math.rad(CONFIG.Rotation.Z)
+    )
+    lastHeadCF = head.CFrame
+    mouthpiece = piece
+
+    -- Disconnect any old loop
+    if heartbeatConn then heartbeatConn:Disconnect() end
+
+    -- ---- Movement-based swing (only when YOU move) ----
+    heartbeatConn = RunService.Heartbeat:Connect(function(dt)
+        if not mouthpiece or not mouthpiece.Parent then return end
+        local h = char:FindFirstChild("Head")
+        if not h or not h.Parent then return end
+
+        -- How much did the head move this frame?
+        local delta = (h.CFrame.Position - lastHeadCF.Position).Magnitude
+        local rotated = (h.CFrame.LookVector - lastHeadCF.LookVector).Magnitude
+        lastHeadCF = h.CFrame
+
+        -- Movement intensity → swing amount
+        local intensity = math.clamp((delta + rotated) * 30, 0, 1)
+        if intensity < 0.02 then return end  -- player is idle, don't swing
+
+        -- Max swing angle (degrees) scaled by how fast you moved
+        local maxAngle = math.rad(CONFIG.MaxSwingAngle) * intensity
+
+        -- Swing direction based on which way you moved
+        local dir = (h.CFrame.Position - h.CFrame.Position).Unit
+        local swingX = math.sin(tick() * 12) * maxAngle * 0.5
+        local swingZ = math.cos(tick() * 12) * maxAngle * 0.5
+
+        -- Apply a subtle swing offset to the motor
+        motor.C0 = CFrame.new(CONFIG.Offset)
+            * CFrame.Angles(
+                math.rad(CONFIG.Rotation.X) + swingX,
+                math.rad(CONFIG.Rotation.Y),
+                math.rad(CONFIG.Rotation.Z) + swingZ
+            )
+    end)
+
+    print("[Mouthpiece] Attached — controlled swing enabled")
+end
+
+-- ============================================================
+-- DETACH
+-- ============================================================
+local function detachMouthpiece()
+    if heartbeatConn then heartbeatConn:Disconnect() heartbeatConn = nil end
+    if character then
+        local head = character:FindFirstChild("Head")
+        if head then
+            local motor = head:FindFirstChild("MouthpieceMotor")
+            if motor then motor:Destroy() end
+        end
+    end
+    if mouthpiece and mouthpiece.Parent then
+        mouthpiece:Destroy()
+    end
+    mouthpiece = nil
+    print("[Mouthpiece] Removed")
+end
+
+local function toggleMouthpiece()
+    if mouthpiece and mouthpiece.Parent then
+        detachMouthpiece()
+    else
+        character = LocalPlayer.Character
+        if character and character:FindFirstChild("Head") then
+            attachMouthpiece(character)
+        end
+    end
+end
+
+-- ============================================================
+-- AUTO-LOAD
+-- ============================================================
+if CONFIG.AutoLoad then
+    task.spawn(function()
+        local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+        char:WaitForChild("Head", 10)
+        task.wait(0.5)
+        attachMouthpiece(char)
+    end)
+end
+
+-- ============================================================
+-- AUTO-RELOAD ON RESPAWN
+-- ============================================================
+LocalPlayer.CharacterAdded:Connect(function(char)
+    if heartbeatConn then heartbeatConn:Disconnect() heartbeatConn = nil end
+    mouthpiece = nil
+    char:WaitForChild("Head", 10)
+    task.wait(0.5)
+    attachMouthpiece(char)
+end)
+
+-- ============================================================
+-- KEYBIND
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    if input.KeyCode == CONFIG.ToggleKey then
+        toggleMouthpiece()
+    end
+end)
+
+print("[Mouthpiece] v32 loaded. Q = toggle.")
+print("Offset:   " .. tostring(CONFIG.Offset))
+print("Rotation: " .. tostring(CONFIG.Rotation))
+print("Scale:    " .. CONFIG.Scale)
