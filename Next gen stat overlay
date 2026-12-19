@@ -1,0 +1,368 @@
+-- Next Gen Stats Replay Overlay (Green)
+-- Press N to pop a broadcast-style analytics overlay on screen.
+
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    Keybind = Enum.KeyCode.N,
+
+    PlayerName = "J. SMITH",
+    Position = "WR #11",
+    Team = "HOME",
+
+    Stats = {
+        {label = "TOP SPEED",     value = 20.4,  max = 25,  unit = "MPH"},
+        {label = "DISTANCE",      value = 42.8,  max = 80,  unit = "YDS"},
+        {label = "SEPARATION",    value = 3.2,   max = 6,   unit = "YDS"},
+        {label = "CUSHION",       value = 5.1,   max = 10,  unit = "YDS"},
+        {label = "CATCH PROB",    value = 78,    max = 100, unit = "%"},
+    },
+
+    -- ALL GREEN NOW
+    BgColor = Color3.fromRGB(12, 25, 15),
+    AccentColor = Color3.fromRGB(0, 230, 80),
+    BarColor = Color3.fromRGB(0, 230, 80),
+    BarBgColor = Color3.fromRGB(20, 45, 25),
+    TextColor = Color3.fromRGB(220, 255, 225),
+    HeaderColor = Color3.fromRGB(255, 255, 255),
+
+    FadeInTime = 0.3,
+    StatStagger = 0.12,
+    HoldTime = 6,
+    FadeOutTime = 0.6,
+}
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NextGenStats"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 5
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local Panel = Instance.new("Frame")
+Panel.Size = UDim2.new(0, 460, 0, 340)
+Panel.Position = UDim2.new(0, 30, 0.5, -170)
+Panel.BackgroundColor3 = CONFIG.BgColor
+Panel.BackgroundTransparency = 1
+Panel.BorderSizePixel = 0
+Panel.Visible = false
+Panel.Parent = ScreenGui
+
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 6)
+panelCorner.Parent = Panel
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = CONFIG.AccentColor
+panelStroke.Thickness = 2
+panelStroke.Transparency = 1
+panelStroke.Parent = Panel
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 44)
+Header.BackgroundColor3 = CONFIG.AccentColor
+Header.BackgroundTransparency = 1
+Header.BorderSizePixel = 0
+Header.Parent = Panel
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 6)
+headerCorner.Parent = Header
+
+local HeaderText = Instance.new("TextLabel")
+HeaderText.Size = UDim2.new(1, -20, 1, 0)
+HeaderText.Position = UDim2.new(0, 15, 0, 0)
+HeaderText.BackgroundTransparency = 1
+HeaderText.Text = "NEXT GEN STATS"
+HeaderText.TextColor3 = Color3.fromRGB(12, 25, 15)
+HeaderText.TextSize = 24
+HeaderText.Font = Enum.Font.GothamBlack
+HeaderText.TextXAlignment = Enum.TextXAlignment.Left
+HeaderText.TextTransparency = 1
+HeaderText.Parent = Header
+
+local PlayerInfo = Instance.new("Frame")
+PlayerInfo.Size = UDim2.new(1, -30, 0, 60)
+PlayerInfo.Position = UDim2.new(0, 15, 0, 56)
+PlayerInfo.BackgroundColor3 = Color3.fromRGB(18, 40, 22)
+PlayerInfo.BackgroundTransparency = 1
+PlayerInfo.BorderSizePixel = 0
+PlayerInfo.Parent = Panel
+
+local infoCorner = Instance.new("UICorner")
+infoCorner.CornerRadius = UDim.new(0, 4)
+infoCorner.Parent = PlayerInfo
+
+local PlayerNameLabel = Instance.new("TextLabel")
+PlayerNameLabel.Size = UDim2.new(0.6, 0, 0, 34)
+PlayerNameLabel.Position = UDim2.new(0, 12, 0, 6)
+PlayerNameLabel.BackgroundTransparency = 1
+PlayerNameLabel.Text = CONFIG.PlayerName
+PlayerNameLabel.TextColor3 = CONFIG.TextColor
+PlayerNameLabel.TextSize = 26
+PlayerNameLabel.Font = Enum.Font.GothamBlack
+PlayerNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+PlayerNameLabel.TextTransparency = 1
+PlayerNameLabel.Parent = PlayerInfo
+
+local PositionLabel = Instance.new("TextLabel")
+PositionLabel.Size = UDim2.new(0.6, 0, 0, 18)
+PositionLabel.Position = UDim2.new(0, 12, 0, 38)
+PositionLabel.BackgroundTransparency = 1
+PositionLabel.Text = CONFIG.Position .. "  |  " .. CONFIG.Team
+PositionLabel.TextColor3 = CONFIG.AccentColor
+PositionLabel.TextSize = 14
+PositionLabel.Font = Enum.Font.GothamBold
+PositionLabel.TextXAlignment = Enum.TextXAlignment.Left
+PositionLabel.TextTransparency = 1
+PositionLabel.Parent = PlayerInfo
+
+local StatsContainer = Instance.new("Frame")
+StatsContainer.Size = UDim2.new(1, -30, 0, 220)
+StatsContainer.Position = UDim2.new(0, 15, 0, 124)
+StatsContainer.BackgroundTransparency = 1
+StatsContainer.Parent = Panel
+
+local statRows = {}
+
+for i, stat in ipairs(CONFIG.Stats) do
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 38)
+    row.Position = UDim2.new(0, 0, 0, (i - 1) * 42)
+    row.BackgroundTransparency = 1
+    row.Parent = StatsContainer
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.5, 0, 0, 18)
+    lbl.Position = UDim2.new(0, 0, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = stat.label
+    lbl.TextColor3 = Color3.fromRGB(160, 220, 175)
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTransparency = 1
+    lbl.Parent = row
+
+    local val = Instance.new("TextLabel")
+    val.Size = UDim2.new(0.5, 0, 0, 18)
+    val.Position = UDim2.new(0.5, 0, 0, 0)
+    val.BackgroundTransparency = 1
+    val.Text = string.format("%.1f %s", stat.value, stat.unit)
+    val.TextColor3 = CONFIG.TextColor
+    val.TextSize = 16
+    val.Font = Enum.Font.Code
+    val.TextXAlignment = Enum.TextXAlignment.Right
+    val.TextTransparency = 1
+    val.Parent = row
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, 0, 0, 8)
+    barBg.Position = UDim2.new(0, 0, 0, 22)
+    barBg.BackgroundColor3 = CONFIG.BarBgColor
+    barBg.BackgroundTransparency = 1
+    barBg.BorderSizePixel = 0
+    barBg.Parent = row
+
+    local barBgCorner = Instance.new("UICorner")
+    barBgCorner.CornerRadius = UDim.new(1, 0)
+    barBgCorner.Parent = barBg
+
+    local barFill = Instance.new("Frame")
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+    barFill.BackgroundColor3 = CONFIG.BarColor
+    barFill.BorderSizePixel = 0
+    barFill.Parent = barBg
+
+    local barFillCorner = Instance.new("UICorner")
+    barFillCorner.CornerRadius = UDim.new(1, 0)
+    barFillCorner.Parent = barFill
+
+    local barGlow = Instance.new("Frame")
+    barGlow.Size = UDim2.new(1, 0, 1, 0)
+    barGlow.BackgroundColor3 = CONFIG.AccentColor
+    barGlow.BackgroundTransparency = 0.7
+    barGlow.BorderSizePixel = 0
+    barGlow.Parent = barFill
+
+    local barGlowCorner = Instance.new("UICorner")
+    barGlowCorner.CornerRadius = UDim.new(1, 0)
+    barGlowCorner.Parent = barGlow
+
+    table.insert(statRows, {
+        row = row, label = lbl, val = val,
+        barBg = barBg, barFill = barFill, stat = stat,
+    })
+end
+
+local Arrow = Instance.new("Frame")
+Arrow.Size = UDim2.new(0, 200, 0, 4)
+Arrow.Position = UDim2.new(1, -220, 1, -30)
+Arrow.BackgroundColor3 = CONFIG.AccentColor
+Arrow.BorderSizePixel = 0
+Arrow.Rotation = -25
+Arrow.BackgroundTransparency = 1
+Arrow.Parent = Panel
+
+local ArrowHead = Instance.new("Frame")
+ArrowHead.Size = UDim2.new(0, 14, 0, 14)
+ArrowHead.Position = UDim2.new(1, -14, 0, -5)
+ArrowHead.BackgroundColor3 = CONFIG.AccentColor
+ArrowHead.BorderSizePixel = 0
+ArrowHead.Rotation = 45
+ArrowHead.BackgroundTransparency = 1
+ArrowHead.Parent = Arrow
+
+-- ============================================================
+-- ANIMATION
+-- ============================================================
+local activeRun = 0
+
+local function fadeAllIn(runId)
+    local t = 0
+    while t < CONFIG.FadeInTime and activeRun == runId do
+        local dt = RunService.RenderStepped:Wait()
+        t = t + dt
+        local a = math.clamp(t / CONFIG.FadeInTime, 0, 1)
+        Panel.BackgroundTransparency = 1 - 0.9 * a
+        panelStroke.Transparency = 1 - a
+        Header.BackgroundTransparency = 1 - a
+        HeaderText.TextTransparency = 1 - a
+        PlayerInfo.BackgroundTransparency = 1 - 0.9 * a
+        PlayerNameLabel.TextTransparency = 1 - a
+        PositionLabel.TextTransparency = 1 - a
+    end
+    if activeRun == runId then
+        Panel.BackgroundTransparency = 0.1
+        panelStroke.Transparency = 0
+        Header.BackgroundTransparency = 0
+        HeaderText.TextTransparency = 0
+        PlayerInfo.BackgroundTransparency = 0.1
+        PlayerNameLabel.TextTransparency = 0
+        PositionLabel.TextTransparency = 0
+    end
+end
+
+local function animateStat(entry, runId)
+    if activeRun ~= runId then return end
+    local s = entry.stat
+    local targetRatio = math.clamp(s.value / s.max, 0, 1)
+
+    task.spawn(function()
+        local t = 0
+        while t < 0.25 and activeRun == runId do
+            local dt = RunService.RenderStepped:Wait()
+            t = t + dt
+            local a = math.clamp(t / 0.25, 0, 1)
+            entry.label.TextTransparency = 1 - a
+            entry.val.TextTransparency = 1 - a
+            entry.barBg.BackgroundTransparency = 1 - 0.9 * a
+        end
+        if activeRun == runId then
+            entry.label.TextTransparency = 0
+            entry.val.TextTransparency = 0
+            entry.barBg.BackgroundTransparency = 0.1
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(0.1)
+        local t = 0
+        local dur = 0.6
+        while t < dur and activeRun == runId do
+            local dt = RunService.RenderStepped:Wait()
+            t = t + dt
+            local a = math.clamp(t / dur, 0, 1)
+            local ease = 1 - (1 - a) * (1 - a)
+            entry.barFill.Size = UDim2.new(targetRatio * ease, 0, 1, 0)
+        end
+        if activeRun == runId then
+            entry.barFill.Size = UDim2.new(targetRatio, 0, 1, 0)
+        end
+    end)
+end
+
+local function runOverlay()
+    activeRun = activeRun + 1
+    local runId = activeRun
+
+    Panel.Visible = true
+
+    for _, e in ipairs(statRows) do
+        e.label.TextTransparency = 1
+        e.val.TextTransparency = 1
+        e.barBg.BackgroundTransparency = 1
+        e.barFill.Size = UDim2.new(0, 0, 1, 0)
+    end
+    Arrow.BackgroundTransparency = 1
+    ArrowHead.BackgroundTransparency = 1
+
+    fadeAllIn(runId)
+
+    for i, entry in ipairs(statRows) do
+        task.spawn(function()
+            task.wait(CONFIG.StatStagger * (i - 1))
+            if activeRun == runId then animateStat(entry, runId) end
+        end)
+    end
+
+    task.spawn(function()
+        task.wait(CONFIG.StatStagger * #statRows + 0.3)
+        if activeRun ~= runId then return end
+        local t = 0
+        while t < 0.4 and activeRun == runId do
+            local dt = RunService.RenderStepped:Wait()
+            t = t + dt
+            local a = math.clamp(t / 0.4, 0, 1)
+            Arrow.BackgroundTransparency = 1 - a
+            ArrowHead.BackgroundTransparency = 1 - a
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(CONFIG.FadeInTime + CONFIG.HoldTime)
+        if activeRun ~= runId then return end
+        local t = 0
+        while t < CONFIG.FadeOutTime and activeRun == runId do
+            local dt = RunService.RenderStepped:Wait()
+            t = t + dt
+            local a = math.clamp(t / CONFIG.FadeOutTime, 0, 1)
+            Panel.BackgroundTransparency = 0.1 + 0.9 * a
+            panelStroke.Transparency = a
+            Header.BackgroundTransparency = a
+            HeaderText.TextTransparency = a
+            PlayerInfo.BackgroundTransparency = 0.1 + 0.9 * a
+            PlayerNameLabel.TextTransparency = a
+            PositionLabel.TextTransparency = a
+            for _, e in ipairs(statRows) do
+                e.label.TextTransparency = a
+                e.val.TextTransparency = a
+                e.barBg.BackgroundTransparency = 0.1 + 0.9 * a
+            end
+            Arrow.BackgroundTransparency = a
+            ArrowHead.BackgroundTransparency = a
+        end
+        if activeRun == runId then Panel.Visible = false end
+    end)
+end
+
+-- ============================================================
+-- KEYBIND
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == CONFIG.Keybind then
+        runOverlay()
+    end
+end)
+
+print("[NextGenStats] Loaded. Press " .. CONFIG.Keybind.Name .. " to show the overlay.")
